@@ -1,0 +1,211 @@
+{
+  "network": "harbour",
+  "now": "2027-01-04T12:00:00.000Z",
+  "publicKey": {
+    "kty": "OKP",
+    "crv": "Ed25519",
+    "x": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"
+  },
+  "audience": "https://router.example.com/api/accounts",
+  "tool": "GET /api/live/mentions",
+  "openings": [
+    {
+      "name": "an opening request",
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6ImtQcktfcW14VldhWVZBOXd3QkY2SXVvM3ZWeno3VHhIQ1R3WEJ5Z3JTNGsifQ.eyJwdXJwb3NlIjoiYWNjb3VudHMiLCJ0b29sIjoiR0VUIC9hcGkvbGl2ZS9tZW50aW9ucyIsImFyZ3MiOiJSQk52bzFXelo0b1JScTBXOS1oa25wVDdUOElmNTM2REVNQmc5aHlxXzRvIiwiaXNzIjoiaGFyYm91ciIsImF1ZCI6Imh0dHBzOi8vcm91dGVyLmV4YW1wbGUuY29tL2FwaS9hY2NvdW50cyIsImlhdCI6MTc5OTA2NDAwMCwiZXhwIjoxNzk5MDY0MDYwLCJqdGkiOiJyb3V0ZXItdmVjdG9yLTAxMDEifQ.I6Mc0Q54-TvwpJJAWhY4xEhyrptQKgR4WxdcaxfdPfhpa2lzpH0AK2lxEVv-o0s6nqbbHN8WPklSQMsrwuBSCQ",
+      "accepted": true
+    },
+    {
+      "name": "a signature for another request",
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6ImtQcktfcW14VldhWVZBOXd3QkY2SXVvM3ZWeno3VHhIQ1R3WEJ5Z3JTNGsifQ.eyJwdXJwb3NlIjoiYWNjb3VudHMiLCJ0b29sIjoiR0VUIC9hcGkvYWNjb3VudHMiLCJhcmdzIjoiUkJOdm8xV3paNG9SUnEwVzktaGtucFQ3VDhJZjUzNkRFTUJnOWh5cV80byIsImlzcyI6ImhhcmJvdXIiLCJhdWQiOiJodHRwczovL3JvdXRlci5leGFtcGxlLmNvbS9hcGkvYWNjb3VudHMiLCJpYXQiOjE3OTkwNjQwMDAsImV4cCI6MTc5OTA2NDA2MCwianRpIjoicm91dGVyLXZlY3Rvci0wMTAyIn0.ah1nQ0XZnE6mEPXhhCI26p__y9r1S1uL1VSOtNKjN-3fHTOUoo4FnGerhyuY4uXv9UGZAJb8C0vSd5qHM7_TDQ",
+      "accepted": false
+    },
+    {
+      "name": "a signature for a chat",
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6ImtQcktfcW14VldhWVZBOXd3QkY2SXVvM3ZWeno3VHhIQ1R3WEJ5Z3JTNGsifQ.eyJ0b29sIjoiR0VUIC9hcGkvbGl2ZS9tZW50aW9ucyIsImFyZ3MiOiJSQk52bzFXelo0b1JScTBXOS1oa25wVDdUOElmNTM2REVNQmc5aHlxXzRvIiwiaXNzIjoiaGFyYm91ciIsImF1ZCI6Imh0dHBzOi8vcm91dGVyLmV4YW1wbGUuY29tL2FwaS9hY2NvdW50cyIsImlhdCI6MTc5OTA2NDAwMCwiZXhwIjoxNzk5MDY0MDYwLCJqdGkiOiJyb3V0ZXItdmVjdG9yLTAxMDMiLCJncm91cCI6bnVsbCwiY2hhdCI6ImMtMSIsImFnZW50IjoiUmVsZWFzZSBjYXB0YWluIn0.x-ErRkQPGXrCoN1lph9PeixcfiYh0v4FOlV55UzKhzKFtFVnxmqrcBnwpVhj82bHLqkO7IrTYbVQL2c7vNs6Bw",
+      "accepted": false
+    },
+    {
+      "name": "a signature that has expired",
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6ImtQcktfcW14VldhWVZBOXd3QkY2SXVvM3ZWeno3VHhIQ1R3WEJ5Z3JTNGsifQ.eyJwdXJwb3NlIjoiYWNjb3VudHMiLCJ0b29sIjoiR0VUIC9hcGkvbGl2ZS9tZW50aW9ucyIsImFyZ3MiOiJSQk52bzFXelo0b1JScTBXOS1oa25wVDdUOElmNTM2REVNQmc5aHlxXzRvIiwiaXNzIjoiaGFyYm91ciIsImF1ZCI6Imh0dHBzOi8vcm91dGVyLmV4YW1wbGUuY29tL2FwaS9hY2NvdW50cyIsImlhdCI6MTc5OTA2Mzg4MCwiZXhwIjoxNzk5MDYzOTQwLCJqdGkiOiJyb3V0ZXItdmVjdG9yLTAxMDQifQ.7dMvgaGwD4dH6FjxllTvt50fMxkl1bFp5CrVFgNZ2ZGqSdwIWfZEKxFoFV6N-1mZmWZjLtW1S1UW_R95OqY-DA",
+      "accepted": false
+    }
+  ],
+  "conversation": [
+    {
+      "connection": 1,
+      "from": "router",
+      "message": {
+        "id": "0c1f4c1e-6f0a-4a53-9d5e-0a4f7f3b2c11:1190000000000000301",
+        "service": "discord",
+        "account": "0c1f4c1e-6f0a-4a53-9d5e-0a4f7f3b2c11",
+        "at": 1799064000000,
+        "message": "1190000000000000301",
+        "server": {
+          "id": "1190000000000000001",
+          "name": "Garden club"
+        },
+        "place": {
+          "id": "1190000000000000101",
+          "name": "planting",
+          "parent": null
+        },
+        "author": {
+          "id": "1190000000000000201",
+          "name": "Sam",
+          "bot": false
+        },
+        "text": "<@1190000000000000900> when do the beans go in?",
+        "link": "https://discord.com/channels/1190000000000000001/1190000000000000101/1190000000000000301",
+        "reply_to": null,
+        "attachments": [
+          {
+            "name": "bed.jpg",
+            "link": "https://cdn.example.com/bed.jpg"
+          }
+        ],
+        "context": [
+          {
+            "author": {
+              "id": "1190000000000000202",
+              "name": "Alex"
+            },
+            "text": "The frost is over.",
+            "at": 1799063940000
+          }
+        ]
+      }
+    },
+    {
+      "connection": 1,
+      "from": "router",
+      "message": {
+        "id": "5b9d2f64-1c37-4e0b-8a55-2f6f0c9e7d18:01JGQ0Z7M4T5N8V2K6R3X9W1AB",
+        "service": "stoat",
+        "account": "5b9d2f64-1c37-4e0b-8a55-2f6f0c9e7d18",
+        "at": 1799064060000,
+        "message": "01JGQ0Z7M4T5N8V2K6R3X9W1AB",
+        "server": null,
+        "place": {
+          "id": "01JGQ0Y1C2D3E4F5G6H7J8K9MN",
+          "name": null,
+          "parent": null
+        },
+        "author": {
+          "id": "01JGPZZZZ1A2B3C4D5E6F7G8HJ",
+          "name": "Robin",
+          "bot": false
+        },
+        "text": "Is the pump on?",
+        "link": null,
+        "reply_to": {
+          "message": "01JGQ0Z6A1B2C3D4E5F6G7H8JK",
+          "author": {
+            "id": "01JGPZZZX1A2B3C4D5E6F7G8HK",
+            "name": "willow"
+          },
+          "text": "The pump is off."
+        },
+        "attachments": [],
+        "context": []
+      }
+    },
+    {
+      "connection": 1,
+      "from": "runtime",
+      "message": {
+        "accepted": "5b9d2f64-1c37-4e0b-8a55-2f6f0c9e7d18:01JGQ0Z7M4T5N8V2K6R3X9W1AB"
+      }
+    },
+    {
+      "connection": 2,
+      "from": "router",
+      "message": {
+        "id": "0c1f4c1e-6f0a-4a53-9d5e-0a4f7f3b2c11:1190000000000000301",
+        "service": "discord",
+        "account": "0c1f4c1e-6f0a-4a53-9d5e-0a4f7f3b2c11",
+        "at": 1799064000000,
+        "message": "1190000000000000301",
+        "server": {
+          "id": "1190000000000000001",
+          "name": "Garden club"
+        },
+        "place": {
+          "id": "1190000000000000101",
+          "name": "planting",
+          "parent": null
+        },
+        "author": {
+          "id": "1190000000000000201",
+          "name": "Sam",
+          "bot": false
+        },
+        "text": "<@1190000000000000900> when do the beans go in?",
+        "link": "https://discord.com/channels/1190000000000000001/1190000000000000101/1190000000000000301",
+        "reply_to": null,
+        "attachments": [
+          {
+            "name": "bed.jpg",
+            "link": "https://cdn.example.com/bed.jpg"
+          }
+        ],
+        "context": [
+          {
+            "author": {
+              "id": "1190000000000000202",
+              "name": "Alex"
+            },
+            "text": "The frost is over.",
+            "at": 1799063940000
+          }
+        ]
+      }
+    },
+    {
+      "connection": 2,
+      "from": "runtime",
+      "message": {
+        "accepted": "0c1f4c1e-6f0a-4a53-9d5e-0a4f7f3b2c11:1190000000000000301"
+      }
+    },
+    {
+      "connection": 2,
+      "from": "router",
+      "message": {
+        "id": "0c1f4c1e-6f0a-4a53-9d5e-0a4f7f3b2c11:1190000000000000302",
+        "service": "discord",
+        "account": "0c1f4c1e-6f0a-4a53-9d5e-0a4f7f3b2c11",
+        "at": 1799064120000,
+        "message": "1190000000000000302",
+        "server": {
+          "id": "1190000000000000001",
+          "name": "Garden club"
+        },
+        "place": {
+          "id": "1190000000000000150",
+          "name": "beans",
+          "parent": {
+            "id": "1190000000000000101",
+            "name": "planting"
+          }
+        },
+        "author": {
+          "id": "1190000000000000250",
+          "name": "orion",
+          "bot": true
+        },
+        "text": "<@1190000000000000900> watered.",
+        "link": "https://discord.com/channels/1190000000000000001/1190000000000000150/1190000000000000302",
+        "reply_to": null,
+        "attachments": [],
+        "context": []
+      }
+    },
+    {
+      "connection": 2,
+      "from": "runtime",
+      "message": {
+        "accepted": "0c1f4c1e-6f0a-4a53-9d5e-0a4f7f3b2c11:1190000000000000302"
+      }
+    }
+  ]
+}

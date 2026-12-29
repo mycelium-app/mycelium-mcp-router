@@ -1,0 +1,48 @@
+{
+  "name": "@router/server",
+  "private": true,
+  "type": "module",
+  "files": [
+    "src/services/actual/LICENSE-actual.txt",
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "node dist/main.js"
+  },
+  "dependencies": {
+    "@actual-app/crdt": "catalog:",
+    "@modelcontextprotocol/server": "catalog:",
+    "@nestjs/common": "catalog:",
+    "@nestjs/core": "catalog:",
+    "@nestjs/platform-express": "catalog:",
+    "@xmldom/xmldom": "catalog:",
+    "express": "catalog:",
+    "fflate": "catalog:",
+    "html-to-text": "catalog:",
+    "imapflow": "catalog:",
+    "jose": "catalog:",
+    "kysely": "catalog:",
+    "nodemailer": "catalog:",
+    "pg": "catalog:",
+    "postal-mime": "catalog:",
+    "reflect-metadata": "catalog:",
+    "rxjs": "catalog:",
+    "temporal-polyfill": "catalog:",
+    "undici": "catalog:",
+    "ws": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "catalog:",
+    "@nestjs/testing": "catalog:",
+    "@types/express": "catalog:",
+    "@types/html-to-text": "catalog:",
+    "@types/node": "catalog:",
+    "@types/pg": "catalog:",
+    "@types/supertest": "catalog:",
+    "@types/ws": "catalog:",
+    "supertest": "catalog:"
+  }
+}

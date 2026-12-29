@@ -1,0 +1,16 @@
+name: mycelium-mcp-router-dev
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: router
+      POSTGRES_PASSWORD: router
+    ports:
+      - 127.0.0.1:15511:5432
+    tmpfs:
+      - /var/lib/postgresql
+    command: postgres -c fsync=off -c full_page_writes=off
+    healthcheck:
+      test: pg_isready -U router
+      interval: 1s
+      retries: 30

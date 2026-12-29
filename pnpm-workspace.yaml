@@ -1,0 +1,41 @@
+packages:
+  - apps/*
+
+allowBuilds:
+  esbuild: true
+
+catalog:
+  '@xmldom/xmldom': ^0.9.12
+  '@modelcontextprotocol/client': ^2.6.0
+  '@modelcontextprotocol/server': ^2.6.0
+  '@nestjs/common': ^12.7.0
+  '@nestjs/core': ^12.7.0
+  '@nestjs/platform-express': ^12.7.0
+  '@nestjs/testing': ^12.7.0
+  '@types/express': ^5.0.6
+  '@types/node': ^24.19.2
+  '@types/pg': ^8.23.0
+  '@types/supertest': ^7.2.1
+  '@types/ws': ^8.18.2
+  '@types/html-to-text': ^9.0.4
+  express: ^5.2.1
+  html-to-text: ^10.0.1
+  imapflow: ~2.15.2
+  jose: ^6.3.0
+  kysely: ^0.29.9
+  nodemailer: ^11.4.1
+  oxlint: ^1.98.0
+  pg: ^8.23.0
+  postal-mime: ^4.3.1
+  prettier: ^3.10.2
+  reflect-metadata: ^0.2.2
+  rxjs: ^7.8.2
+  supertest: ^7.3.1
+  temporal-polyfill: ^1.0.9
+  typescript: ^6.0.3
+  undici: ^8.14.1
+  vitest: ^5.1.0
+  ws: ^8.23.4
+  zod: ^4.6.6
+  '@actual-app/crdt': ^3.1.4
+  fflate: ^0.8.4

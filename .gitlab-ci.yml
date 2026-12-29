@@ -1,0 +1,17 @@
+build:
+  stage: build
+  image: docker:27
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/
+  variables:
+    DOCKER_HOST: unix:///var/run/docker.sock
+    DOCKER_BUILDKIT: '1'
+  before_script:
+    - test -n "$REGISTRY" && test -n "$REGISTRY_IMAGE" && test -n "$HARBOR_USERNAME" || { echo 'Set REGISTRY, REGISTRY_IMAGE, HARBOR_USERNAME and HARBOR_PASSWORD in the CI/CD variables'; exit 1; }
+    - echo "$HARBOR_PASSWORD" | docker login "$REGISTRY" -u "$HARBOR_USERNAME" --password-stdin
+  script:
+    - IMAGE="$REGISTRY_IMAGE/mycelium-mcp-router"
+    - docker build --provenance=false --sbom=false --label "org.opencontainers.image.revision=$CI_COMMIT_SHA" -t "$IMAGE:$CI_COMMIT_TAG" -t "$IMAGE:$CI_COMMIT_SHORT_SHA" -t "$IMAGE:latest" .
+    - docker push "$IMAGE:$CI_COMMIT_TAG"
+    - docker push "$IMAGE:$CI_COMMIT_SHORT_SHA"
+    - docker push "$IMAGE:latest"

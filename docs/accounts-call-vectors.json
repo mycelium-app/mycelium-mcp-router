@@ -1,0 +1,53 @@
+{
+  "network": "harbour",
+  "now": "2027-01-04T12:00:00.000Z",
+  "publicKey": {
+    "kty": "OKP",
+    "crv": "Ed25519",
+    "x": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"
+  },
+  "calls": [
+    {
+      "name": "a change to an account",
+      "at": "accounts",
+      "audience": "https://router.example.com/api/accounts",
+      "tool": "PATCH /api/accounts/0c1f4c1e-6f0a-4a53-9d5e-0a4f7f3b2c11",
+      "arguments": {
+        "name": "Old harbour",
+        "enabled": true
+      },
+      "accepted": true,
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6ImtQcktfcW14VldhWVZBOXd3QkY2SXVvM3ZWeno3VHhIQ1R3WEJ5Z3JTNGsifQ.eyJwdXJwb3NlIjoiYWNjb3VudHMiLCJ0b29sIjoiUEFUQ0ggL2FwaS9hY2NvdW50cy8wYzFmNGMxZS02ZjBhLTRhNTMtOWQ1ZS0wYTRmN2YzYjJjMTEiLCJhcmdzIjoib2lEZWl3WGhUV1VMcE91aWZoVG5kNmxfTnNBbk43amZ2MElteVgzVDRiQSIsImlzcyI6ImhhcmJvdXIiLCJhdWQiOiJodHRwczovL3JvdXRlci5leGFtcGxlLmNvbS9hcGkvYWNjb3VudHMiLCJpYXQiOjE3OTkwNjQwMDAsImV4cCI6MTc5OTA2NDA2MCwianRpIjoicm91dGVyLXZlY3Rvci0wMDAxIn0.oM8waiUZLLjonRAJxGdUz1wUdbMRLz3EpuMhwkgsVCxyzVH82O230fdvFZxcjHrrTKbNz1DT_e1UPUvSxXpsDA"
+    },
+    {
+      "name": "a request without a body",
+      "at": "accounts",
+      "audience": "https://router.example.com/api/accounts",
+      "tool": "GET /api/accounts",
+      "arguments": {},
+      "accepted": true,
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6ImtQcktfcW14VldhWVZBOXd3QkY2SXVvM3ZWeno3VHhIQ1R3WEJ5Z3JTNGsifQ.eyJwdXJwb3NlIjoiYWNjb3VudHMiLCJ0b29sIjoiR0VUIC9hcGkvYWNjb3VudHMiLCJhcmdzIjoiUkJOdm8xV3paNG9SUnEwVzktaGtucFQ3VDhJZjUzNkRFTUJnOWh5cV80byIsImlzcyI6ImhhcmJvdXIiLCJhdWQiOiJodHRwczovL3JvdXRlci5leGFtcGxlLmNvbS9hcGkvYWNjb3VudHMiLCJpYXQiOjE3OTkwNjQwMDAsImV4cCI6MTc5OTA2NDA2MCwianRpIjoicm91dGVyLXZlY3Rvci0wMDAyIn0.SEaRQ-ToNpADmFVLShMGUBAnugOCcla0dtvrxkTjSwuPv_i_2lUPd80oFhPR4SPA4E1EWHcFB20bCqv5QnhOBw"
+    },
+    {
+      "name": "a chat's call at /api/accounts",
+      "at": "accounts",
+      "audience": "https://router.example.com/api/accounts",
+      "tool": "PATCH /api/accounts/0c1f4c1e-6f0a-4a53-9d5e-0a4f7f3b2c11",
+      "arguments": {
+        "name": "Old harbour",
+        "enabled": true
+      },
+      "accepted": false,
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6ImtQcktfcW14VldhWVZBOXd3QkY2SXVvM3ZWeno3VHhIQ1R3WEJ5Z3JTNGsifQ.eyJncm91cCI6Imctd29yayIsImNoYXQiOiJjaGF0LTEiLCJhZ2VudCI6IlJlbGVhc2UgY2FwdGFpbiIsInRvb2wiOiJQQVRDSCAvYXBpL2FjY291bnRzLzBjMWY0YzFlLTZmMGEtNGE1My05ZDVlLTBhNGY3ZjNiMmMxMSIsImFyZ3MiOiJvaURlaXdYaFRXVUxwT3VpZmhUbmQ2bF9Oc0FuTjdqZnYwSW15WDNUNGJBIiwiaXNzIjoiaGFyYm91ciIsImF1ZCI6Imh0dHBzOi8vcm91dGVyLmV4YW1wbGUuY29tL2FwaS9hY2NvdW50cyIsImlhdCI6MTc5OTA2NDAwMCwiZXhwIjoxNzk5MDY0MDYwLCJqdGkiOiJyb3V0ZXItdmVjdG9yLTAwMDMifQ.BEry4g7fVrN6ovqShFaddJEQyfH1-6vRHTRAKwx1ilkXe8fe-JKvkpWmtsOmn8kAb16gdBgwoFyZjgWl9SDmDQ"
+    },
+    {
+      "name": "an accounts call at /mcp",
+      "at": "mcp",
+      "audience": "https://router.example.com/mcp",
+      "tool": "home_papers__search_documents",
+      "arguments": {},
+      "accepted": false,
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6ImtQcktfcW14VldhWVZBOXd3QkY2SXVvM3ZWeno3VHhIQ1R3WEJ5Z3JTNGsifQ.eyJwdXJwb3NlIjoiYWNjb3VudHMiLCJ0b29sIjoiaG9tZV9wYXBlcnNfX3NlYXJjaF9kb2N1bWVudHMiLCJhcmdzIjoiUkJOdm8xV3paNG9SUnEwVzktaGtucFQ3VDhJZjUzNkRFTUJnOWh5cV80byIsImlzcyI6ImhhcmJvdXIiLCJhdWQiOiJodHRwczovL3JvdXRlci5leGFtcGxlLmNvbS9tY3AiLCJpYXQiOjE3OTkwNjQwMDAsImV4cCI6MTc5OTA2NDA2MCwianRpIjoicm91dGVyLXZlY3Rvci0wMDA0In0.mUaQNfjIiJyWmc8FFc3kGhlL8iu8EbOCexzR2Gttayq9TEYqNWfjAuggXd178DbbA3Oa-S2LjWxdiOY37LnLBg"
+    }
+  ]
+}
