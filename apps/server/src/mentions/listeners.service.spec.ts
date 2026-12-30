@@ -10,6 +10,7 @@ import {
   connectDiscord,
   connectLive,
   connectStoat,
+  listeningToAnyone,
   signedIn,
   startDiscord,
   startRouter,
@@ -28,7 +29,11 @@ const services = [
     bind: async (test: TestApp) => {
       const fake = await startDiscord()
 
-      return { say: fake.say, events: fake.gateway, id: await connectDiscord(test, fake) }
+      return {
+        say: fake.say,
+        events: fake.gateway,
+        id: await listeningToAnyone(test, await connectDiscord(test, fake)),
+      }
     },
   },
   {
@@ -36,7 +41,11 @@ const services = [
     bind: async (test: TestApp) => {
       const fake = await startStoat()
 
-      return { say: fake.say, events: fake.events, id: await connectStoat(test, fake) }
+      return {
+        say: fake.say,
+        events: fake.events,
+        id: await listeningToAnyone(test, await connectStoat(test, fake)),
+      }
     },
   },
 ]
@@ -49,7 +58,7 @@ describe.each(services)('listening for $kind', ({ bind }) => {
     say()
     await becomesStored(test, 1)
 
-    const { body } = await test.runtime.get(`/api/accounts/${id}`).expect(200)
+    const { body } = await test.sam.get(`/api/accounts/${id}`).expect(200)
 
     expect(body.signedInAs).toMatch(/^(Mycelium bot|atlas)$/)
     expect(body.mentions).toEqual({ lastAt: expect.stringMatching(/^2027-01-04T12:0/), error: null })
@@ -61,7 +70,7 @@ describe.each(services)('listening for $kind', ({ bind }) => {
 
     say()
     await becomesStored(test, 1)
-    await test.runtime.patch(`/api/accounts/${id}`, { enabled: false }).expect(200)
+    await test.sam.patch(`/api/accounts/${id}`, { enabled: false }).expect(200)
     await becomesStored(test, 0)
     await becomes(() => expect(events.connected()).toBe(0))
   })
@@ -70,8 +79,8 @@ describe.each(services)('listening for $kind', ({ bind }) => {
     const test = await startRouter()
     const { say, id } = await bind(test)
 
-    await test.runtime.patch(`/api/accounts/${id}`, { enabled: false }).expect(200)
-    await test.runtime.patch(`/api/accounts/${id}`, { enabled: true }).expect(200)
+    await test.sam.patch(`/api/accounts/${id}`, { enabled: false }).expect(200)
+    await test.sam.patch(`/api/accounts/${id}`, { enabled: true }).expect(200)
     await signedIn(test, id)
     say()
     await becomesStored(test, 1)
@@ -81,7 +90,7 @@ describe.each(services)('listening for $kind', ({ bind }) => {
     const test = await startRouter()
     const { events, id } = await bind(test)
 
-    await test.runtime.delete(`/api/accounts/${id}`).expect(204)
+    await test.sam.delete(`/api/accounts/${id}`).expect(204)
     await becomes(() => expect(events.connected()).toBe(0))
   })
 
@@ -91,7 +100,7 @@ describe.each(services)('listening for $kind', ({ bind }) => {
 
     say()
     await becomesStored(test, 1)
-    await test.runtime.patch(`/api/accounts/${id}`, { secret: 'another-invented-token' }).expect(200)
+    await test.sam.patch(`/api/accounts/${id}`, { secret: 'another-invented-token' }).expect(200)
     await becomesStored(test, 0)
     await signedIn(test, id)
     await becomes(() => expect(events.connected()).toBe(1))
@@ -102,7 +111,7 @@ describe.each(services)('listening for $kind', ({ bind }) => {
     const test = await startRouter()
     const { say, events, id } = await bind(test)
 
-    await test.runtime.patch(`/api/accounts/${id}`, { name: 'Orchard' }).expect(200)
+    await test.sam.patch(`/api/accounts/${id}`, { name: 'Orchard' }).expect(200)
     say()
     await becomesStored(test, 1)
     expect(events.opened()).toBe(1)
@@ -165,13 +174,13 @@ describe('listening', () => {
   it('never moves the time of the last mention back', async () => {
     const fake = await startDiscord()
     const test = await startRouter()
-    const id = await connectDiscord(test, fake)
+    const id = await listeningToAnyone(test, await connectDiscord(test, fake))
 
     fake.say()
     fake.say({ id: '1190000000000000299', timestamp: '2027-01-04T10:00:00.000Z' })
     await becomesStored(test, 2)
 
-    const { body } = await test.runtime.get(`/api/accounts/${id}`).expect(200)
+    const { body } = await test.sam.get(`/api/accounts/${id}`).expect(200)
 
     expect(body.mentions.lastAt).toBe('2027-01-04T12:00:00.000Z')
   })
@@ -182,7 +191,7 @@ describe('listening', () => {
     const fake = await startDiscord()
     const test = await startRouter()
 
-    await connectDiscord(test, fake)
+    await listeningToAnyone(test, await connectDiscord(test, fake))
     fake.say()
     await becomesStored(test, 1)
     test.clock.advance(7 * 86_400 + 1)
@@ -196,13 +205,13 @@ describe('listening', () => {
 
     const fake = await startDiscord()
     const test = await startRouter()
-    const id = await connectDiscord(test, fake)
+    const id = await listeningToAnyone(test, await connectDiscord(test, fake))
 
     fake.answers.set('/gateway/bot', 503)
     fake.gateway.behaviour.resumes = false
     fake.gateway.closeWith(1001)
     await becomes(async () => {
-      const { body } = await test.runtime.get(`/api/accounts/${id}`)
+      const { body } = await test.sam.get(`/api/accounts/${id}`)
 
       expect(body.mentions.error).toBe('Discord answered with status 503. Try again in a moment.')
     })
@@ -219,7 +228,7 @@ describe('listening', () => {
     const fake = await startDiscord()
     const test = await startRouter({}, { logger })
 
-    await connectDiscord(test, fake)
+    await listeningToAnyone(test, await connectDiscord(test, fake))
 
     const live = await connectLive(test)
 

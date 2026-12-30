@@ -1,6 +1,6 @@
 import { basicAuth, send, Unreachable, type HttpRequest, type Reply as HttpReply } from '../http.js'
 import type { Credentials } from '../service.js'
-import { ServiceError } from '../service.js'
+import { LoginRefused, ServiceError } from '../service.js'
 import { attempt } from './times.js'
 
 const REDIRECT_HOPS = 5
@@ -41,10 +41,9 @@ export function failureText(failure: Failure, credentials: Credentials): string 
 }
 
 export function failureError(failure: Failure, credentials: Credentials): ServiceError {
-  return new ServiceError(
-    failureText(failure, credentials),
-    failure.kind === 'rejected' ? 'secret' : 'address',
-  )
+  const text = failureText(failure, credentials)
+
+  return failure.kind === 'rejected' ? new LoginRefused(text) : new ServiceError(text, 'address')
 }
 
 export type Reply = { status: number; url: string; etag: string | null; body: string }

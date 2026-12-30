@@ -131,7 +131,7 @@ beforeEach(async () => {
     })
   })
   agent = await connectAgent(test)
-  await test.runtime
+  await test.sam
     .post('/api/accounts', {
       kind: 'lastfm',
       name: 'Last.fm',
@@ -165,20 +165,20 @@ function lastSeen(methodName: string): SeenRequest | undefined {
 }
 
 async function accountId(): Promise<string> {
-  const listed = await test.runtime.get('/api/accounts').expect(200)
+  const listed = await test.sam.get('/api/accounts').expect(200)
   const row = listed.body.find((entry: { kind: string }) => entry.kind === 'lastfm')
 
   return row.id
 }
 
 async function signedIn(): Promise<boolean> {
-  const listed = await test.runtime.get('/api/accounts').expect(200)
+  const listed = await test.sam.get('/api/accounts').expect(200)
 
   return listed.body.find((entry: { kind: string }) => entry.kind === 'lastfm').signedIn
 }
 
 async function signIn(id: string, token: string) {
-  const started = await test.runtime.post(`/api/accounts/${id}/sign-in`).expect(200)
+  const started = await test.sam.post(`/api/accounts/${id}/sign-in`).expect(200)
   const authorise = new URL(started.body.address)
 
   expect(authorise.host).toBe('www.last.fm')
@@ -187,12 +187,12 @@ async function signIn(id: string, token: string) {
   const callback = authorise.searchParams.get('cb') ?? ''
   const state = new URL(callback).searchParams.get('state') ?? ''
 
-  return test.runtime.get(`/api/accounts/callback/lastfm?token=${token}&state=${encodeURIComponent(state)}`)
+  return test.sam.get(`/api/accounts/callback/lastfm?token=${token}&state=${encodeURIComponent(state)}`)
 }
 
 describe('lastfm', () => {
   it('reads without signing in', async () => {
-    const created = await test.runtime
+    const created = await test.sam
       .post('/api/accounts', {
         kind: 'lastfm',
         name: 'Second',
@@ -223,12 +223,12 @@ describe('lastfm', () => {
     const topArtists = lastSeen('user.getTopArtists')
     expect(topArtists && value(parametersOf(topArtists), 'period')).toBe('7day')
 
-    const stored = await test.runtime.get('/api/accounts').expect(200)
+    const stored = await test.sam.get('/api/accounts').expect(200)
     expect(stored.text).not.toContain(SECRET)
   })
 
   it('checks the key on connect and names what is missing', async () => {
-    const post = (body: Record<string, unknown>) => test.runtime.post('/api/accounts', body)
+    const post = (body: Record<string, unknown>) => test.sam.post('/api/accounts', body)
 
     const wrongKey = await post({
       kind: 'lastfm',
@@ -307,10 +307,10 @@ describe('lastfm', () => {
     const id = await accountId()
     const callback = await signIn(id, 'token-1')
 
-    expect(callback.status).toBe(200)
+    expect([callback.status, callback.headers['location']]).toEqual([302, `/accounts/${id}`])
     expect(await signedIn()).toBe(true)
 
-    const listed = await test.runtime.get('/api/accounts').expect(200)
+    const listed = await test.sam.get('/api/accounts').expect(200)
     expect(listed.text).not.toContain(SESSION)
 
     const loved = await call('love_track', { artist: 'Vela Nine', track: 'Ember Quay' })
@@ -333,13 +333,13 @@ describe('lastfm', () => {
 
     expect(lastSeen('auth.getSession')).toBeDefined()
 
-    await test.runtime.delete(`/api/accounts/${id}/sign-in`).expect(204)
+    await test.sam.delete(`/api/accounts/${id}/sign-in`).expect(204)
     expect(await signedIn()).toBe(false)
   })
 
   it('clears a revoked session and keeps reads working', async () => {
     const id = await accountId()
-    await signIn(id, 'token-1').then((response) => expect(response.status).toBe(200))
+    await signIn(id, 'token-1').then((response) => expect(response.status).toBe(302))
     revoked = true
 
     const loved = await call('love_track', { artist: 'Vela Nine', track: 'Ember Quay' })
@@ -354,7 +354,7 @@ describe('lastfm', () => {
   })
 
   it('stores nothing for an expired or rejected sign-in', async () => {
-    const unknown = await test.runtime
+    const unknown = await test.sam
       .get('/api/accounts/callback/lastfm?state=unknown&token=token-1')
       .expect(400)
 
@@ -363,9 +363,11 @@ describe('lastfm', () => {
     const id = await accountId()
     const rejected = await signIn(id, 'bad-token')
 
-    expect(rejected.status).toBe(400)
-    expect(rejected.text).toContain('Last.fm did not give access. Start the sign-in again.')
-    expect(rejected.text).not.toContain('bad-token')
+    expect(rejected.headers['location']).toBe(`/accounts/${id}`)
+
+    const { body } = await test.sam.get(`/api/accounts/${id}`).expect(200)
+
+    expect(body.lastError).toBe('Last.fm did not give access. Start the sign-in again.')
 
     expect(await signedIn()).toBe(false)
   })

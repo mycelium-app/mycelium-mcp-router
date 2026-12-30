@@ -3,15 +3,23 @@ import { Inject, Injectable } from '@nestjs/common'
 import { type AccountRow, AccountsRepository } from '../accounts/accounts.repository.js'
 import { SealingService } from '../accounts/sealing.js'
 import { CLOCK, type Clock } from '../common/clock.js'
-import { MENTIONS_KEPT_MS, MOST_ATTACHMENTS_WHEN_SHORTENED, MOST_MENTION_BYTES } from '../constants.js'
+import {
+  MENTION_WRAPPING_BYTES,
+  MENTIONS_KEPT_MS,
+  MOST_ATTACHMENTS_WHEN_SHORTENED,
+  MOST_MENTION_BYTES,
+} from '../constants.js'
 import type { Mention } from '../services/service.js'
 import { MentionsRepository } from './mentions.repository.js'
+import { matches, problemOf } from './rules.js'
+import { RulesRepository } from './rules.repository.js'
 
 export type WaitingMention = { id: string; message: string }
 
 type IsCurrent = () => boolean
 
-const isTooLong = (message: string) => Buffer.byteLength(message) > MOST_MENTION_BYTES
+const MOST_CONTENT_BYTES = MOST_MENTION_BYTES - MENTION_WRAPPING_BYTES
+const isTooLong = (message: string) => Buffer.byteLength(message) > MOST_CONTENT_BYTES
 
 function withinLimit(mention: Mention & { id: string; account: string }): string {
   let shorter = mention
@@ -27,7 +35,7 @@ function withinLimit(mention: Mention & { id: string; account: string }): string
     message = JSON.stringify(shorter)
   }
 
-  for (let characters = MOST_MENTION_BYTES / 2; isTooLong(message); characters /= 2) {
+  for (let characters = MOST_CONTENT_BYTES / 2; isTooLong(message); characters /= 2) {
     message = JSON.stringify(shorter, (_, value: unknown) =>
       typeof value === 'string' ? value.slice(0, characters).toWellFormed() : value,
     )
@@ -44,31 +52,49 @@ export class MentionsService {
     @Inject(CLOCK) private readonly clock: Clock,
     @Inject(AccountsRepository) private readonly accounts: AccountsRepository,
     @Inject(MentionsRepository) private readonly mentions: MentionsRepository,
+    @Inject(RulesRepository) private readonly rules: RulesRepository,
     @Inject(SealingService) private readonly sealing: SealingService,
   ) {}
 
   create(accountId: string, mention: Mention, isCurrent: IsCurrent = () => true): Promise<void> {
-    const message = withinLimit({ id: `${accountId}:${mention.message}`, account: accountId, ...mention })
+    return this.enqueue(accountId, isCurrent, async () => {
+      const at = new Date(mention.at)
 
-    return this.enqueue(accountId, isCurrent, () =>
-      this.mentions.create({
+      await this.mentions.markMentioned(accountId, at)
+
+      const rule = (await this.rules.list(accountId)).find((each) => matches(each, mention))
+
+      if (!rule || problemOf(rule) !== null) {
+        return
+      }
+
+      const message = withinLimit({ id: `${accountId}:${mention.message}`, account: accountId, ...mention })
+
+      await this.mentions.create({
         account: accountId,
         messageId: mention.message,
-        at: new Date(mention.at),
+        at,
+        ruleId: rule.id,
         contents: this.sealing.seal({ accountId, field: 'mention' }, message),
-      }),
-    )
+      })
+    })
   }
 
-  async listWaiting(limit: number): Promise<WaitingMention[]> {
+  async listWaiting(appId: string, limit: number): Promise<WaitingMention[]> {
     await this.deleteExpired()
 
-    const rows = await this.mentions.listWaiting(limit)
+    const rows = await this.mentions.listWaiting(appId, limit)
 
-    return rows.map(({ account, messageId, contents }) => ({
-      id: `${account}:${messageId}`,
-      message: this.sealing.open({ accountId: account, field: 'mention' }, contents ?? ''),
-    }))
+    return rows.map(({ account, messageId, contents, groupId }) => {
+      const mention = JSON.parse(
+        this.sealing.open({ accountId: account, field: 'mention' }, contents ?? ''),
+      ) as Mention
+
+      return {
+        id: `${account}:${messageId}`,
+        message: JSON.stringify({ mention: { group: groupId, ...mention } }),
+      }
+    })
   }
 
   savedState(row: AccountRow): unknown {
@@ -77,11 +103,11 @@ export class MentionsService {
       : JSON.parse(this.sealing.open({ accountId: row.id, field: 'mentions_state' }, row.mentionsState))
   }
 
-  async accept(id: string): Promise<void> {
+  async accept(ownerId: string, id: string): Promise<void> {
     const [, account, messageId] = /^([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}):(\w+)$/.exec(id) ?? []
 
     if (account !== undefined && messageId !== undefined) {
-      await this.mentions.empty(account, messageId)
+      await this.mentions.empty(ownerId, account, messageId)
     }
   }
 
@@ -104,6 +130,10 @@ export class MentionsService {
 
   async settled(accountId: string): Promise<void> {
     await this.queues.get(accountId)
+  }
+
+  keepOnly(appId: string, groupIds: string[]): Promise<void> {
+    return this.mentions.emptyExcept(appId, groupIds)
   }
 
   deleteExpired(): Promise<void> {

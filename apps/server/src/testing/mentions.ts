@@ -4,9 +4,13 @@ import type { AddressInfo } from 'node:net'
 import { afterEach, vi } from 'vitest'
 import { type ClientOptions, WebSocket } from 'ws'
 
+import type { ConnectedApp, RuntimeState } from '../apps/apps.schemas.js'
+import { AppsService } from '../apps/apps.service.js'
 import { at } from '../common/values.js'
+import { ACCESS_TOKEN_SECONDS, LIVE_RUNTIME_PATH } from '../constants.js'
 import { LIVE } from '../mentions/mentions.gateway.js'
 import { WAITS } from '../mentions/listeners.service.js'
+import type { RuleEntry } from '../mentions/rules.schemas.js'
 import { discord } from '../services/discord/discord.js'
 import type { Mention } from '../services/service.js'
 import { STOAT_LIMITS } from '../services/stoat/mentions.js'
@@ -18,7 +22,6 @@ import {
   startFakeGateway,
   startFakeSocketServer,
 } from './fake-gateway.js'
-import { signAccountsCall, TOKEN } from './signing.js'
 import { startStandIn, type StandIn } from './stand-in.js'
 import { createTestApp, type TestApp } from './test-app.js'
 
@@ -207,7 +210,7 @@ export async function startRouter(
 }
 
 export async function connectDiscord(test: TestApp, fake: FakeDiscord): Promise<string> {
-  const created = await test.runtime
+  const created = await test.sam
     .post('/api/accounts', {
       kind: 'discord',
       name: 'Garden bot',
@@ -224,7 +227,7 @@ export async function connectDiscord(test: TestApp, fake: FakeDiscord): Promise<
 }
 
 export async function connectStoat(test: TestApp, fake: FakeStoat): Promise<string> {
-  const created = await test.runtime
+  const created = await test.sam
     .post('/api/accounts', {
       kind: 'stoat',
       name: 'Lab bot',
@@ -272,28 +275,59 @@ export async function portOf(test: TestApp): Promise<number> {
   return (test.server.address() as AddressInfo).port
 }
 
+export type SentMention = Mention & { id: string; group: string; account: string }
+
 export type Live = {
   socket: WebSocket
   closed: Promise<number>
   accept(id: string): void
-  received(count: number): Promise<(Mention & { id: string; account: string })[]>
+  describe(change?: Partial<RuntimeState['runtime']>): void
+  received(count: number): Promise<SentMention[]>
 }
 
-export type Opening = { path?: string; token?: string; signature?: string; options?: ClientOptions }
+export type Opening = { path?: string; token?: string; options?: ClientOptions }
+
+export const RUNTIME: RuntimeState['runtime'] = {
+  network: '7d0c5b1e-3c43-4a7e-9a39-0b7a5f0e4d21',
+  machines: ['atlas', 'orion'],
+  groups: [
+    { id: 'group-work', name: 'Work' },
+    { id: 'group-seeds', name: 'Seeds' },
+  ],
+  mentions: true,
+}
+
+const runtimeTokens = new WeakMap<TestApp, { token: string; until: number }>()
+
+export async function runtimeToken(test: TestApp): Promise<string> {
+  const known = runtimeTokens.get(test)
+
+  if (known && known.until > test.clock.now().getTime()) {
+    return known.token
+  }
+
+  const { network, machines } = RUNTIME
+  const { access_token: token } = await test.app
+    .get(AppsService)
+    .signIn(test.sam.ownerId, { name: 'Mycelium Runtime', network, machines })
+
+  runtimeTokens.set(test, {
+    token,
+    until: test.clock.now().getTime() + ACCESS_TOKEN_SECONDS * 1000,
+  })
+
+  return token
+}
 
 export async function openLive(test: TestApp, opening: Opening = {}): Promise<Live | number> {
-  const messages: (Mention & { id: string; account: string })[] = []
-  const signature =
-    opening.signature ?? signAccountsCall({ tool: 'GET /api/live/mentions', args: {}, now: test.clock.now() })
-  const socket = new WebSocket(
-    `ws://127.0.0.1:${await portOf(test)}${opening.path ?? '/api/live/mentions'}`,
-    {
-      ...opening.options,
-      headers: { authorization: `Bearer ${opening.token ?? TOKEN}`, 'mycelium-call': signature },
-    },
-  )
+  const messages: SentMention[] = []
+  const token = opening.token ?? (await runtimeToken(test))
+  const socket = new WebSocket(`ws://127.0.0.1:${await portOf(test)}${opening.path ?? LIVE_RUNTIME_PATH}`, {
+    ...opening.options,
+    headers: { authorization: `Bearer ${token}` },
+  })
 
-  socket.on('message', (data) => messages.push(JSON.parse(data.toString())))
+  socket.on('message', (data) => messages.push(JSON.parse(data.toString()).mention))
 
   const closed = new Promise<number>((resolve) => socket.on('close', resolve))
   const status = await new Promise<number>((resolve, reject) => {
@@ -313,6 +347,7 @@ export async function openLive(test: TestApp, opening: Opening = {}): Promise<Li
     socket,
     closed,
     accept: (id) => socket.send(JSON.stringify({ accepted: id })),
+    describe: (change = {}) => socket.send(JSON.stringify({ runtime: { ...RUNTIME, ...change } })),
     async received(count) {
       await becomes(() => {
         if (messages.length < count) {
@@ -325,12 +360,65 @@ export async function openLive(test: TestApp, opening: Opening = {}): Promise<Li
   }
 }
 
-export async function connectLive(test: TestApp, options?: ClientOptions): Promise<Live> {
-  const live = await openLive(test, { options })
+export async function connectLive(test: TestApp, opening?: Opening): Promise<Live> {
+  const live = await openLive(test, opening)
 
   if (typeof live === 'number') {
     throw new Error(`The router answered with status ${live}.`)
   }
 
+  live.describe()
+
   return live
+}
+
+export async function connectedRuntime(test: TestApp): Promise<string> {
+  const live = await connectLive(test)
+  let id = ''
+
+  await becomes(async () => {
+    const { body } = await test.sam.get('/api/apps').expect(200)
+
+    id = body.find(
+      (app: ConnectedApp) => app.takesMentions && app.groups?.length === RUNTIME.groups.length,
+    ).id
+  })
+  live.socket.close()
+  await live.closed
+
+  return id
+}
+
+export async function addRule(
+  test: TestApp,
+  account: string,
+  change: Partial<RuleEntry> & { appId: string },
+): Promise<string> {
+  const { body } = await test.sam
+    .post(`/api/accounts/${account}/rules`, {
+      server: { id: DISCORD.server, name: 'Garden club' },
+      channels: null,
+      people: null,
+      groupId: 'group-work',
+      ...change,
+    })
+    .expect(201)
+
+  return body.id
+}
+
+export async function listeningToAnyone(
+  test: TestApp,
+  account: string,
+  servers: string[] = [DISCORD.server],
+): Promise<string> {
+  const appId = await connectedRuntime(test)
+
+  await addRule(test, account, { appId, server: null })
+
+  for (const id of servers) {
+    await addRule(test, account, { appId, server: { id, name: 'Garden club' } })
+  }
+
+  return account
 }

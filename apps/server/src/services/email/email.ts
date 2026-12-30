@@ -1,3 +1,4 @@
+import { type Field, accountField, field, nameField, secretField } from '../form.js'
 import type { CallContext, Service, ToolOutput } from '../service.js'
 import { ServiceError } from '../service.js'
 
@@ -99,9 +100,57 @@ async function callTool(context: CallContext, tool: string, args: unknown): Prom
   }
 }
 
+const TLS = { value: 'tls', label: 'TLS' }
+const STARTTLS = { value: 'starttls', label: 'STARTTLS' }
+
+function serverRow(
+  protocol: string,
+  label: string,
+  missing: string,
+  port: string,
+  options: Field['options'],
+): Field[] {
+  const inWords = protocol.toUpperCase()
+
+  return [
+    field({ key: `${protocol}_host`, label, missing }),
+    field({
+      key: `${protocol}_port`,
+      label: 'Port',
+      spokenLabel: `Port (${inWords})`,
+      kind: 'port',
+      default: port,
+      missing: 'Enter the port',
+    }),
+    field({
+      key: `${protocol}_tls`,
+      label: 'Security',
+      spokenLabel: `Security (${inWords})`,
+      kind: 'choice',
+      default: options[0]?.value ?? null,
+      options,
+    }),
+  ]
+}
+
 export const email: Service = {
   kind: 'email',
   title: 'Email',
+  icon: [
+    'm22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7',
+    'M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-16a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2z',
+  ],
+  rows: [
+    [nameField()],
+    [
+      accountField('Username', 'Enter the username'),
+      secretField('Password or app password', 'Enter the password'),
+    ],
+    serverRow('imap', 'Incoming server (IMAP)', 'Enter the incoming server', '993', [TLS, STARTTLS]),
+    serverRow('smtp', 'Outgoing server (SMTP)', 'Enter the outgoing server', '587', [STARTTLS, TLS]),
+    [field({ key: 'from', label: 'Send from another address (optional)' })],
+  ],
+  accountLabel: 'Account',
   needsAddress: false,
   accountPrompt: 'Enter your email username, usually your full email address.',
   secretPrompt: 'Enter your email password, or an app password if your provider needs one.',

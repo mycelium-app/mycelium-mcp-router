@@ -22,7 +22,7 @@ let standIn: ActualStandIn
 let agent: TestAgent
 
 function addAccount(address: string, password: string, settings: Record<string, unknown>) {
-  return test.runtime.post('/api/accounts', {
+  return test.sam.post('/api/accounts', {
     kind: 'actual',
     name: 'Actual Budget',
     address,
@@ -64,7 +64,7 @@ async function exerciseBudget(syncId: string, encryptionPassword?: string): Prom
 
   await addAccount(standIn.address, SERVER_PASSWORD, settings).expect(201)
 
-  const listed = await test.runtime.get('/api/accounts').expect(200)
+  const listed = await test.sam.get('/api/accounts').expect(200)
 
   expect(listed.text).not.toContain(SERVER_PASSWORD)
   expect(listed.text).not.toContain(BUDGET_PASSWORD)
@@ -435,8 +435,8 @@ describe('actual', () => {
     }).expect(201)
 
     await tool('list_accounts', {})
-    await test.runtime.patch(`/api/accounts/${added.body.id}`, { enabled: false }).expect(200)
-    await test.runtime.patch(`/api/accounts/${added.body.id}`, { enabled: true }).expect(200)
+    await test.sam.patch(`/api/accounts/${added.body.id}`, { enabled: false }).expect(200)
+    await test.sam.patch(`/api/accounts/${added.body.id}`, { enabled: true }).expect(200)
 
     const accounts = await tool<Record<string, unknown>[]>('list_accounts', {})
 

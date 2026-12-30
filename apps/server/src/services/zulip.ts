@@ -1,7 +1,8 @@
 import { at, booleanAt, countAt, listAt, numberAt, textAt, trimmedAt } from '../common/values.js'
 import { basicAuth, isSuccess, send, Unreachable, type HttpRequest, type Reply } from './http.js'
+import { accountField, addressField, expiryField, nameField, secretField } from './form.js'
 import type { CallContext, Credentials, Service, ToolDefinition, ToolOutput } from './service.js'
-import { ServiceError } from './service.js'
+import { LoginRefused, ServiceError } from './service.js'
 
 const SEND_MESSAGE = 'send_message'
 const DEFAULT_LIMIT = 20
@@ -136,6 +137,15 @@ const tools: ToolDefinition[] = [
 export const zulip: Service = {
   kind: 'zulip',
   title: 'Zulip',
+  icon: ['M4 9L20 9', 'M4 15L20 15', 'M10 3L8 21', 'M16 3L14 21'],
+  rows: [
+    [nameField()],
+    [addressField()],
+    [accountField('Account email', 'Enter the email of the account')],
+    [secretField('API key', 'Enter the API key')],
+    [expiryField('Key expires (optional)')],
+  ],
+  accountLabel: 'Account',
   needsAddress: true,
   accountPrompt: 'Enter the email address of your Zulip account.',
   secretPrompt: 'Enter your Zulip API key.',
@@ -185,7 +195,7 @@ async function zulipSend(httpRequest: HttpRequest): Promise<unknown> {
   const body = reply.json
 
   if (reply.status === 401) {
-    throw new ServiceError(
+    throw new LoginRefused(
       'Zulip did not accept this email and API key. Check them in Zulip under Personal settings, Account and privacy, then try again.',
     )
   }

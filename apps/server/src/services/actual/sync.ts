@@ -24,7 +24,7 @@ import {
 
 import { at, listAt, textAt, trimmedAt } from '../../common/values.js'
 import { Unreachable, parsed, send, type Reply } from '../http.js'
-import { ServiceError } from '../service.js'
+import { LoginRefused, ServiceError } from '../service.js'
 
 export const TIMEOUT_MS = 60_000
 const KEY_LENGTH = 32
@@ -144,12 +144,15 @@ export async function signIn(address: string, password: string): Promise<string>
     throw new ServiceError(foreign(address), 'address')
   }
 
+  if (reply.status === 429 || reply.status >= 500) {
+    throw new ServiceError(statusText(reply.status))
+  }
+
   const token = textAt(reply.json, 'data', 'token')
 
   if (token === undefined) {
-    throw new ServiceError(
+    throw new LoginRefused(
       'The Actual server did not accept this password. Enter the password you sign in to your Actual server with.',
-      'secret',
     )
   }
 

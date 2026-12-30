@@ -307,7 +307,7 @@ beforeEach(async () => {
     })
   })
   agent = await connectAgent(test)
-  await test.runtime
+  await test.sam
     .post('/api/accounts', {
       kind: 'caldav',
       name: 'Calendar',
@@ -335,7 +335,7 @@ function seen(method: string) {
 }
 
 function addAccount(name: string, address: string, secret: string) {
-  return test.runtime.post('/api/accounts', {
+  return test.sam.post('/api/accounts', {
     kind: 'caldav',
     name,
     address,
@@ -354,11 +354,13 @@ describe('calendar', () => {
       calendar_home: `${standIn.url}/calendars/sam/`,
     })
     expect(created.body.found).toEqual({
+      facts: [],
+      items: [{ name: 'Work', note: null }],
       username: USERNAME,
       calendars: [{ name: 'Work', read_only: false }],
     })
 
-    const listed = await test.runtime.get('/api/accounts').expect(200)
+    const listed = await test.sam.get('/api/accounts').expect(200)
 
     expect(listed.text).not.toContain(PASSWORD)
   })
@@ -674,6 +676,11 @@ describe('calendar', () => {
     const created = await addAccount('Second', standIn.url, PASSWORD).expect(201)
 
     expect(created.body.found).toEqual({
+      facts: [],
+      items: [
+        { name: 'Work', note: null },
+        { name: 'Archive', note: 'Read only' },
+      ],
       username: USERNAME,
       calendars: [
         { name: 'Work', read_only: false },

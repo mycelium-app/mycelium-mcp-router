@@ -9,6 +9,7 @@
     "noImplicitOverride": true,
     "experimentalDecorators": true,
     "skipLibCheck": true,
-    "sourceMap": true
+    "sourceMap": true,
+    "customConditions": ["router-source"]
   }
 }

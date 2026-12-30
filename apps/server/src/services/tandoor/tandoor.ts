@@ -1,6 +1,7 @@
 import { countAt, textAt } from '../../common/values.js'
-import type { CallContext, Credentials, Service, ToolDefinition, ToolOutput } from '../service.js'
-import { DEFAULT_LIMIT, MAX_LIMIT, failure, hostOf, items, send } from './base.js'
+import { addressField, expiryField, nameField, secretField } from '../form.js'
+import type { CallContext, Credentials, Found, Service, ToolDefinition, ToolOutput } from '../service.js'
+import { CHECK_PATH, DEFAULT_LIMIT, MAX_LIMIT, failure, hostOf, items, send } from './base.js'
 import { createFood, findByName, updateFood } from './foods.js'
 import { bookInventory, createInventoryLocation, listInventory, listInventoryLocations } from './inventory.js'
 import { deleteMealPlan, listMealPlans, planMeal, updateMealPlan } from './meal-plans.js'
@@ -430,19 +431,27 @@ const tools: ToolDefinition[] = [
   },
 ]
 
-async function survey(credentials: Credentials): Promise<unknown> {
-  const space = await send(credentials, 'GET', 'space/')
+async function survey(credentials: Credentials): Promise<Found> {
+  const space = await send(credentials, 'GET', CHECK_PATH)
   const users = await send(credentials, 'GET', 'user/')
   const recipes = await send(credentials, 'GET', 'recipe/?page_size=1')
   const spaceName = textAt(items(space)[0], 'name') ?? ''
   const user = items(users)[0]
   const userName = textAt(user, 'display_name') ?? textAt(user, 'username') ?? ''
 
+  const count = countAt(recipes, 'count') ?? 0
+
   return {
+    facts: [
+      { label: 'Space', value: spaceName },
+      { label: 'User', value: userName },
+      { label: 'Recipes', value: String(count) },
+    ],
+    items: [],
     host: hostOf(credentials.address),
     space: spaceName,
     user: userName,
-    recipes: countAt(recipes, 'count') ?? 0,
+    recipes: count,
   }
 }
 
@@ -478,6 +487,13 @@ const handlers: Record<string, (credentials: Credentials, args: unknown) => Prom
 export const tandoor: Service = {
   kind: 'tandoor',
   title: 'Tandoor',
+  icon: [
+    'M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2',
+    'M7 2v20',
+    'M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7',
+  ],
+  rows: [[nameField()], [addressField()], [secretField('API token', 'Enter the API token')], [expiryField()]],
+
   needsAddress: true,
   secretPrompt: 'Enter your Tandoor API token.',
   secretSettings: [],

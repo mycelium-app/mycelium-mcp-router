@@ -2,9 +2,9 @@
 
 One container on port 3000 and a Postgres database. There is no volume. Examples use `router.example.com`.
 
-Run one instance per network. A second one would listen to the same Discord and Stoat accounts, and only the instance Runtime is connected to delivers mentions.
+Run one instance. A second one would listen to the same Discord and Stoat accounts, and only the instance Runtime is connected to delivers mentions.
 
-The reverse proxy has to pass WebSocket connections on `/api/live/mentions` and keep them open for at least 75 seconds without traffic. Give the container 15 seconds to stop.
+The reverse proxy has to pass WebSocket connections on `/api/live/runtime` and keep them open for at least 75 seconds without traffic. Give the container 15 seconds to stop.
 
 | What            | Value                                                                          |
 | --------------- | ------------------------------------------------------------------------------ |
@@ -16,29 +16,48 @@ The reverse proxy has to pass WebSocket connections on `/api/live/mentions` and 
 
 ## Settings
 
-| Variable              | Needed | Value                                                                                                  |
-| --------------------- | ------ | ------------------------------------------------------------------------------------------------------ |
-| `ORIGIN`              | yes    | `https://router.example.com`. Signed calls name this address, so it must match what Runtime uses       |
-| `DATABASE_URL`        | yes    | The Postgres database                                                                                  |
-| `SEALING_KEY`         | yes    | 32 random bytes in base64. It seals every login                                                        |
-| `RUNTIME_NETWORK`     | yes    | The network ID of Mycelium Runtime. The accounts belong to it, so it must not change                   |
-| `RUNTIME_PUBLIC_KEYS` | yes    | A JSON list of the public keys Runtime signs with, each `{"kty": "OKP", "crv": "Ed25519", "x": "..."}` |
-| `RUNTIME_TOKEN`       | yes    | 32 random bytes in base64url or hex, made for this deployment                                          |
-| `MAIL_EXTRA_CA`       | no     | A PEM file with an extra certificate authority to trust for mail servers                               |
-| `SKIP_MIGRATIONS`     | no     | `true` starts without changing the database. The default changes it at start                           |
-| `PORT`                | no     | 3000                                                                                                   |
+| Variable             | Needed | Value                                                                                           |
+| -------------------- | ------ | ----------------------------------------------------------------------------------------------- |
+| `ORIGIN`             | yes    | `https://router.example.com`. The address people and apps use. It must match the sign-in client |
+| `DATABASE_URL`       | yes    | The Postgres database                                                                           |
+| `SEALING_KEY`        | yes    | 32 random bytes in base64. It seals every login                                                 |
+| `OIDC_ISSUER`        | yes    | The address of the identity provider, as in its `issuer`                                        |
+| `OIDC_CLIENT_ID`     | yes    | The ID of the sign-in client                                                                    |
+| `OIDC_CLIENT_SECRET` | yes    | Its secret                                                                                      |
+| `SESSION_SECRET`     | yes    | At least 32 random characters. Changing it means that apps have to connect again                |
+| `MAIL_EXTRA_CA`      | no     | A PEM file with an extra certificate authority to trust for mail servers                        |
+| `SKIP_MIGRATIONS`    | no     | `true` starts without changing the database. The default changes it at start                    |
+| `PORT`               | no     | 3000                                                                                            |
 
 Keep `SEALING_KEY` apart from the database backups. Without it the saved logins cannot be read, and everyone has to connect their accounts again.
 
-## Connecting Runtime
+Without one of the needed settings the router lets nobody in, and `/readyz` names the missing ones.
 
-1. Make the token, for example with `openssl rand -hex 32`, and set it as `RUNTIME_TOKEN`.
-2. Set `RUNTIME_NETWORK` and `RUNTIME_PUBLIC_KEYS` from Runtime's settings.
-3. Enter the router's address and the token once in Runtime's settings.
+`RUNTIME_NETWORK`, `RUNTIME_PUBLIC_KEYS` and `RUNTIME_TOKEN` of v0.1.0 are no longer read. Remove them.
 
-To replace a key, add the new one to the list, change it in Runtime, then remove the old one. The router has no sign-in for people: they connect and change their accounts in Runtime.
+## The sign-in client
 
-Never log the `Mycelium-Call` header or request bodies in the proxy. A body can hold a login, and the header holds a hash of the body.
+Create an OpenID Connect client at the identity provider:
+
+| What     | Value                                             |
+| -------- | ------------------------------------------------- |
+| Type     | Confidential, authorization code with PKCE (S256) |
+| Callback | `https://router.example.com/api/auth/callback`    |
+| Scopes   | `openid profile`                                  |
+
+Everyone who may use this client can use the router. Each person sees only their own accounts. Limit who can sign in at the identity provider.
+
+## Connecting apps
+
+1. Open `https://router.example.com` and sign in.
+2. Add `https://router.example.com/mcp` as an MCP server in Mycelium Runtime.
+3. Runtime opens the router's page. Choose "Allow".
+
+Never log request bodies or the `Authorization` header in the proxy. They can hold a login or a token.
+
+## Updating from v0.1.0
+
+v0.2.0 keeps accounts by person. An installation of v0.1.0 that holds accounts cannot be updated: the migration fails, nothing is changed, and `/readyz` answers 503. Delete the accounts in v0.1.0 first.
 
 ## Health
 

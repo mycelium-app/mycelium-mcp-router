@@ -1,5 +1,8 @@
 import { z } from 'zod'
 
+import type { Field } from '../services/form.js'
+import type { Fact, Found } from '../services/service.js'
+
 const name = z.string().trim().max(100, 'Name must be 100 characters or fewer.')
 const settings = z.record(z.string(), z.unknown())
 const tokenExpiresAt = z.iso.datetime({ offset: true }).transform((value) => new Date(value))
@@ -35,7 +38,26 @@ export type AccountCheck = z.infer<typeof accountCheck>
 export type NewAccount = z.infer<typeof newAccount>
 export type AccountChange = z.infer<typeof accountChange>
 
-export type AccountStatus = 'connected' | 'needs_sign_in' | 'expires_soon' | 'expired' | 'off'
+export type AccountStatus =
+  'connected' | 'needs_sign_in' | 'expires_soon' | 'expired' | 'login_refused' | 'off'
+
+export type AccountAction = 'sign_in' | 'replace_login' | null
+
+export type CheckedLogin = { found: Found | null }
+
+export type ServiceDescription = {
+  id: string
+  title: string
+  icon: { paths: string[] }
+  rows: Field[][]
+  signIn: { required: boolean } | null
+  reusesApps: boolean
+  canChangeLogin: boolean
+  submitLabel: string | null
+  abilities: 'mentions'[]
+}
+
+export type ServiceDescriptions = { version: number; services: ServiceDescription[] }
 
 export type SavedApps = {
   callbackAddress: string
@@ -52,6 +74,8 @@ export type Account = {
   settings: Record<string, unknown>
   secretSettings: string[]
   status: AccountStatus
+  facts: Fact[]
+  action: AccountAction
   enabled: boolean
   signedIn: boolean
   signedInAs: string | null

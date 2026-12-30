@@ -111,8 +111,7 @@ export const tools: ToolDefinition[] = [
     effect: 'write',
     otherAccounts: {
       arguments: ['destination_account'],
-      refusal:
-        'Moving to another account is not possible yet. Leave destination_account out to move within this account.',
+      refusal: 'Choose a destination from your enabled Email integrations using list_accounts.',
     },
   },
   {

@@ -4,7 +4,7 @@ One MCP server for the services a person uses: Zulip, Discord, Stoat, email, cal
 
 This is early software. Its tools and settings can still change.
 
-`apps/server` is the whole service (NestJS, Postgres).
+`apps/server` is the service (NestJS, Postgres). `apps/web` is its page (Svelte). One process serves both.
 
 ## Run it
 
@@ -24,11 +24,11 @@ mise run test
 
 The tests use made-up accounts on stand-in servers. They never reach a real service.
 
-## How agents call it
+## How it works
 
-- The MCP endpoint is `/mcp`. Mycelium Runtime connects with the token from the deployment.
-- Each call carries a signature: [docs/signed-calls.md](docs/signed-calls.md).
-- Runtime connects and changes the accounts for the person: [docs/accounts-api.md](docs/accounts-api.md). No tool can.
+- A person signs in on the router's page with OpenID Connect, connects their accounts and sees which apps use them. No tool can change an account.
+- The MCP endpoint is `/mcp`. Apps connect over OAuth: they register themselves, and the person allows each one on the page.
+- A mention on Discord or Stoat can start a chat in Mycelium Runtime. The person sets the rules on the page: [docs/mentions.md](docs/mentions.md).
 - Each tool says through MCP annotations whether it reads, writes or deletes. The app that runs the agent decides what to allow, ask about or refuse. The router does not.
 
 ## Licence

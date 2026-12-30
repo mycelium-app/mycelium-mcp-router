@@ -6,11 +6,11 @@ import {
   type OnApplicationBootstrap,
 } from '@nestjs/common'
 
-import { AccountsRepository } from '../accounts/accounts.repository.js'
+import { AccountChanges } from '../accounts/account-changes.js'
+import { type AccountRow, AccountsRepository } from '../accounts/accounts.repository.js'
 import { SealingService } from '../accounts/sealing.js'
 import { BootService } from '../boot/boot.service.js'
-import { CONFIG, type Config } from '../config/config.js'
-import { ListeningRefused, type Service, ServiceError } from '../services/service.js'
+import { ListeningRefused, LoginRefused, type Service, ServiceError } from '../services/service.js'
 import { SERVICES } from '../services/services.js'
 import { MentionsGateway } from './mentions.gateway.js'
 import { MentionsService } from './mentions.service.js'
@@ -52,12 +52,12 @@ export class ListenersService implements OnApplicationBootstrap, BeforeApplicati
   private isStopping = false
 
   constructor(
-    @Inject(CONFIG) private readonly config: Config,
     @Inject(SERVICES) private readonly services: Service[],
     @Inject(AccountsRepository) private readonly accounts: AccountsRepository,
     @Inject(SealingService) private readonly sealing: SealingService,
     @Inject(MentionsService) private readonly mentions: MentionsService,
     @Inject(MentionsGateway) private readonly gateway: MentionsGateway,
+    @Inject(AccountChanges) private readonly changes: AccountChanges,
     @Inject(BootService) private readonly boot: BootService,
   ) {}
 
@@ -121,7 +121,7 @@ export class ListenersService implements OnApplicationBootstrap, BeforeApplicati
       WAITS.expiryMs,
     )
 
-    for (const { id } of await this.accounts.list(this.config.runtime.network)) {
+    for (const { id } of await this.accounts.listAll()) {
       if (!this.listeners.has(id)) {
         this.start(id)
       }
@@ -137,6 +137,7 @@ export class ListenersService implements OnApplicationBootstrap, BeforeApplicati
     const isCurrent = () => listener.isCurrent
     const what = `the state of account ${accountId}`
     let wait = WAITS.firstMs
+    let used: AccountRow | undefined
 
     while (!signal.aborted) {
       let isSignedIn = false
@@ -145,7 +146,8 @@ export class ListenersService implements OnApplicationBootstrap, BeforeApplicati
       try {
         await this.mentions.settled(accountId)
 
-        const row = await this.accounts.find(this.config.runtime.network, accountId)
+        const row = await this.accounts.findById(accountId)
+        used = row
         const source = this.services.find(({ kind }) => kind === row?.kind)?.mentions
 
         if (!row?.enabled || !source || signal.aborted) {
@@ -159,6 +161,7 @@ export class ListenersService implements OnApplicationBootstrap, BeforeApplicati
             signedIn: (name) => {
               isSignedIn = true
               this.keep(what, this.mentions.setSignedIn(accountId, name, isCurrent))
+              this.keep(what, this.changes.setLoginRefused(row, false))
             },
             mention: async (mention) => {
               await this.mentions.create(accountId, mention, isCurrent)
@@ -170,7 +173,7 @@ export class ListenersService implements OnApplicationBootstrap, BeforeApplicati
         )
       } catch (error) {
         if (!signal.aborted) {
-          isRefused = error instanceof ListeningRefused
+          isRefused = error instanceof ListeningRefused || error instanceof LoginRefused
           this.logger.warn(
             `Account ${accountId} ${isRefused ? 'was refused by its service' : 'lost its connection'}`,
           )
@@ -178,6 +181,10 @@ export class ListenersService implements OnApplicationBootstrap, BeforeApplicati
 
         if (error instanceof ServiceError && !signal.aborted) {
           this.keep(what, this.mentions.setError(accountId, error.message, isCurrent))
+        }
+
+        if (error instanceof LoginRefused && used && !signal.aborted) {
+          this.keep(what, this.changes.setLoginRefused(used, true))
         }
       }
 

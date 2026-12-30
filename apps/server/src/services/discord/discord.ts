@@ -1,9 +1,10 @@
 import { at, countAt, listAt, textAt, trimmedAt } from '../../common/values.js'
 import { collect, coverage, gather, MOST_MESSAGES, totalLimit, type Direction } from '../message-paging.js'
 import { isSuccess, send, Unreachable, type HttpRequest, type Reply } from '../http.js'
+import { accountField, expiryField, nameField, secretField } from '../form.js'
 import type { CallContext, Credentials, Service, ToolDefinition, ToolOutput } from '../service.js'
 import { discordMentions } from './mentions.js'
-import { ServiceError } from '../service.js'
+import { LoginRefused, ServiceError } from '../service.js'
 
 const SEND_MESSAGE = 'send_message'
 const DEFAULT_ADDRESS = 'https://discord.com/api/v10'
@@ -92,6 +93,17 @@ export const TOKEN_REFUSED =
 export const discord: Service = {
   kind: 'discord',
   title: 'Discord',
+  icon: [
+    'M16 10a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 14.286V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z',
+    'M20 9a2 2 0 0 1 2 2v10.286a.71.71 0 0 1-1.212.502l-2.202-2.202A2 2 0 0 0 17.172 19H10a2 2 0 0 1-2-2v-1',
+  ],
+  rows: [
+    [nameField()],
+    [accountField('Name people know you by', 'Enter the name people know you by')],
+    [secretField('Bot token', 'Enter the bot token')],
+    [expiryField()],
+  ],
+  accountLabel: 'Account',
   needsAddress: true,
   defaultAddress: DEFAULT_ADDRESS,
   accountPrompt: 'Enter the name people know you by on Discord.',
@@ -141,7 +153,7 @@ export async function discordSend(httpRequest: HttpRequest): Promise<unknown> {
   const body = reply.json
 
   if (reply.status === 401) {
-    throw new ServiceError(TOKEN_REFUSED)
+    throw new LoginRefused(TOKEN_REFUSED)
   }
 
   if (reply.status === 403) {

@@ -2,15 +2,17 @@ import { createHash } from 'node:crypto'
 
 import { at, countAt, listAt, numberAt, textAt, trimmedAt } from '../common/values.js'
 import { send, Unreachable, type HttpRequest, type Reply } from './http.js'
+import { accountField, field, nameField, secretField } from './form.js'
 import type { CallContext, Credentials, Service, ToolDefinition, ToolOutput } from './service.js'
-import { ServiceError, SessionRefused } from './service.js'
+import { LoginRefused, ServiceError, SessionRefused } from './service.js'
 
 const DEFAULT_ADDRESS = 'https://ws.audioscrobbler.com/2.0/'
 const AUTHORISE_ADDRESS = 'https://www.last.fm/api/auth/'
 const DEFAULT_LIMIT = 10
 const MAX_LIMIT = 50
 const REVOKED = 9
-const FIELD_OF_CODE: Record<number, string> = { 6: 'account', 10: 'api_key' }
+const KEY_REFUSED = 10
+const FIELD_OF_CODE: Record<number, string> = { 6: 'account' }
 const SIGN_IN_FIRST = 'Sign in to Last.fm to love tracks and scrobble.'
 const UNREACHABLE = 'Mycelium could not reach Last.fm. Try again in a moment.'
 const WRITE_METHODS: Record<string, string> = {
@@ -107,6 +109,19 @@ const tools: ToolDefinition[] = [
 export const lastfm: Service = {
   kind: 'lastfm',
   title: 'Last.fm',
+  icon: [
+    'M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0',
+    'M6 12c0-1.7.7-3.2 1.8-4.2',
+    'M10 12a2 2 0 1 0 4 0a2 2 0 1 0 -4 0',
+    'M18 12c0 1.7-.7 3.2-1.8 4.2',
+  ],
+  rows: [
+    [nameField()],
+    [accountField('Username', 'Enter the username')],
+    [field({ key: 'api_key', label: 'API key', kind: 'secret', missing: 'Enter the API key' })],
+    [secretField('Shared secret', 'Enter the shared secret')],
+  ],
+  accountLabel: 'Username',
   needsAddress: true,
   defaultAddress: DEFAULT_ADDRESS,
   accountPrompt: 'Enter your Last.fm username.',
@@ -114,6 +129,7 @@ export const lastfm: Service = {
   secretSettings: [],
   tools,
   signIn: {
+    stateLabel: 'Loving and scrobbling',
     required: SIGN_IN_FIRST,
     address: (credentials, callback, state) => {
       const authorise = new URL(AUTHORISE_ADDRESS)
@@ -252,6 +268,10 @@ async function sendApi(
 
     if (code === REVOKED) {
       throw new SessionRefused(message)
+    }
+
+    if (code === KEY_REFUSED) {
+      throw new LoginRefused(message, 'api_key')
     }
 
     throw new ServiceError(message, FIELD_OF_CODE[code])

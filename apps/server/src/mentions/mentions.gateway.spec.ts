@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs'
 import { connect } from 'node:net'
 
 import { sql } from 'kysely'
@@ -6,36 +5,31 @@ import request from 'supertest'
 import { describe, expect, it } from 'vitest'
 
 import { SealingService } from '../accounts/sealing.js'
-import { listAt, textAt } from '../common/values.js'
+import { AppsService } from '../apps/apps.service.js'
 import {
+  addRule,
   becomes,
   becomesStored,
   closeAfterTest,
   connectDiscord,
+  connectedRuntime,
   connectLive,
   DISCORD,
   type FakeDiscord,
   openLive,
   portOf,
+  RUNTIME,
+  runtimeToken,
   startDiscord,
   startRouter,
-  startStoat,
   STOAT,
+  startStoat,
+  connectStoat,
 } from '../testing/mentions.js'
-import { NETWORK, signAccountsCall } from '../testing/signing.js'
 import type { TestApp } from '../testing/test-app.js'
 import { createTestDatabase } from '../testing/test-database.js'
 import { ListenersService } from './listeners.service.js'
 import { LIVE } from './mentions.gateway.js'
-
-type Vectors = {
-  openings: { name: string; token: string; accepted: boolean }[]
-  conversation: { connection: number; from: string; message: Record<string, unknown> }[]
-}
-
-const vectors: Vectors = JSON.parse(
-  readFileSync(new URL('../../../../docs/mentions-vectors.json', import.meta.url), 'utf8'),
-)
 
 const messageId = (number: number) => String(1_190_000_000_000_001_000n + BigInt(number))
 const timeOf = (number: number) => new Date(Date.UTC(2027, 0, 4, 11, 0, number)).toISOString()
@@ -50,8 +44,11 @@ async function start() {
   const fake = await startDiscord()
   const test = await startRouter()
   const account = await connectDiscord(test, fake)
+  const appId = await connectedRuntime(test)
 
-  return { fake, test, account, idOf: (number: number) => `${account}:${messageId(number)}` }
+  await addRule(test, account, { appId })
+
+  return { fake, test, account, appId, idOf: (number: number) => `${account}:${messageId(number)}` }
 }
 
 async function insertAccount(test: TestApp, id: string, kind: string, address: string, settings: object) {
@@ -61,7 +58,7 @@ async function insertAccount(test: TestApp, id: string, kind: string, address: s
     .insertInto('accounts')
     .values({
       id,
-      network: NETWORK,
+      ownerId: test.sam.ownerId,
       kind,
       name: kind,
       toolPrefix: kind,
@@ -76,26 +73,29 @@ async function insertAccount(test: TestApp, id: string, kind: string, address: s
 }
 
 describe('opening the live connection', () => {
-  it.each(vectors.openings)('answers $name as the test vectors say', async ({ token, accepted }) => {
-    const test = await startRouter({ ORIGIN: 'https://router.example.com' })
-    const answer = await openLive(test, { signature: token })
-
-    expect(answer).toEqual(accepted ? expect.objectContaining({ socket: expect.anything() }) : 403)
-  })
-
   it('refuses a wrong token with 401', async () => {
     const test = await startRouter()
 
     expect(await openLive(test, { token: 'another-invented-token-0123456789abcdef' })).toBe(401)
   })
 
-  it('refuses the same signed request a second time', async () => {
+  it('refuses a connection of an app that was disconnected', async () => {
     const test = await startRouter()
-    const signature = signAccountsCall({ tool: 'GET /api/live/mentions', args: {}, now: test.clock.now() })
+    const token = await runtimeToken(test)
+    const [app] = await test.app.get(AppsService).list(test.sam.ownerId)
 
-    await openLive(test, { signature })
+    await test.sam.delete(`/api/apps/${app?.id ?? ''}`).expect(204)
 
-    expect(await openLive(test, { signature })).toBe(403)
+    expect(await openLive(test, { token })).toBe(401)
+  })
+
+  it('refuses an ordinary MCP client, which has no mentions', async () => {
+    const test = await startRouter()
+    const { access_token: token } = await test.app
+      .get(AppsService)
+      .signIn(test.sam.ownerId, { name: 'Notebook', network: null, machines: [] })
+
+    expect(await openLive(test, { token })).toBe(403)
   })
 
   it('answers 404 at any other address', async () => {
@@ -111,19 +111,19 @@ describe('opening the live connection', () => {
 
   it('goes on when the other side leaves while it is being checked', async () => {
     const test = await startRouter()
-    const signature = signAccountsCall({ tool: 'GET /api/live/mentions', args: {}, now: test.clock.now() })
+    const token = await runtimeToken(test)
     const socket = connect(await portOf(test), '127.0.0.1')
 
     await new Promise<void>((resolve) =>
       socket.write(
         [
-          'GET /api/live/mentions HTTP/1.1',
+          'GET /api/live/runtime HTTP/1.1',
           'Host: router.test',
           'Connection: Upgrade',
           'Upgrade: websocket',
           'Sec-WebSocket-Version: 13',
           'Sec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==',
-          `Mycelium-Call: ${signature}`,
+          `Authorization: Bearer ${token}`,
           '',
           '',
         ].join('\r\n'),
@@ -138,18 +138,14 @@ describe('opening the live connection', () => {
   it('answers 503 while the router starts', async () => {
     const test = await startRouter({ SKIP_MIGRATIONS: 'true' })
 
-    expect(await openLive(test)).toBe(503)
+    expect(await openLive(test, { token: 'an-invented-token' })).toBe(503)
   })
 })
 
 describe('delivering mentions', () => {
-  it('has the conversation of the test vectors', async () => {
-    const fake = await startDiscord()
-    const fakeStoat = await startStoat()
-    const test = await startRouter()
-    const [beans, pump, , , , watered] = vectors.conversation.map(({ message }) => message)
-    const [discordId, stoatId] = [String(beans?.['account']), String(pump?.['account'])]
-    const pumpNow = { ...pump, id: `${stoatId}:${STOAT.message}`, message: STOAT.message }
+  it('sends a mention with the group of its rule', async () => {
+    const { fake, test, account } = await start()
+    const live = await connectLive(test)
 
     fake.answers.set(`/channels/${DISCORD.channel}/messages`, [
       {
@@ -159,53 +155,155 @@ describe('delivering mentions', () => {
         content: 'The frost is over.',
       },
     ])
-    fakeStoat.answers.set(`/channels/${STOAT.direct}/messages/${STOAT.answered}`, {
-      _id: STOAT.answered,
-      author: STOAT.willow,
-      content: 'The pump is off.',
-    })
-    await insertAccount(test, discordId, 'discord', fake.api.url, {})
-    await insertAccount(test, stoatId, 'stoat', fakeStoat.api.url, { token_kind: 'bot' })
-    await becomes(async () => {
-      const { body } = await test.runtime.get('/api/accounts').expect(200)
+    fake.say({ attachments: [{ filename: 'bed.jpg', url: 'https://cdn.example.com/bed.jpg' }] })
 
-      expect(listAt(body).map((account) => textAt(account, 'signedInAs'))).toEqual(
-        expect.arrayContaining(['Mycelium bot', 'atlas']),
-      )
+    expect(await live.received(1)).toEqual([
+      {
+        id: `${account}:${DISCORD.message}`,
+        group: 'group-work',
+        account,
+        service: 'Discord',
+        at: 1_799_064_000_000,
+        message: DISCORD.message,
+        server: { id: DISCORD.server, name: 'Garden club' },
+        place: { id: DISCORD.channel, name: 'planting', parent: null },
+        author: { id: DISCORD.sam, name: 'Sam', bot: false },
+        text: 'when do the beans go in?',
+        link: `https://discord.com/channels/${DISCORD.server}/${DISCORD.channel}/${DISCORD.message}`,
+        reply_to: null,
+        attachments: [{ name: 'bed.jpg', link: 'https://cdn.example.com/bed.jpg' }],
+        context: [
+          { author: { id: DISCORD.alex, name: 'Alex' }, text: 'The frost is over.', at: 1_799_063_940_000 },
+        ],
+      },
+    ])
+  })
+
+  it('sends a direct message on Stoat to the group of its rule', async () => {
+    const fake = await startStoat()
+    const test = await startRouter()
+    const account = await connectStoat(test, fake)
+
+    await addRule(test, account, {
+      appId: await connectedRuntime(test),
+      server: null,
+      people: [{ id: STOAT.robin, name: 'Robin', username: 'robin' }],
+      groupId: 'group-seeds',
     })
 
-    const first = await connectLive(test)
+    const live = await connectLive(test)
+
+    fake.say()
+    expect((await live.received(1))[0]).toMatchObject({
+      group: 'group-seeds',
+      server: null,
+      service: 'Stoat',
+    })
+  })
+
+  it('keeps nothing that no rule matches, but shows when it came', async () => {
+    const { fake, test, account, idOf } = await start()
 
     fake.say({
-      content: `<@${DISCORD.bot}> when do the beans go in?`,
-      attachments: [{ filename: 'bed.jpg', url: 'https://cdn.example.com/bed.jpg' }],
-    })
-    expect(await first.received(1)).toEqual([beans])
-    fakeStoat.say({ replies: [STOAT.answered] })
-    expect((await first.received(2))[1]).toEqual(pumpNow)
-    first.accept(pumpNow.id)
-    await becomes(async () => {
-      const waiting = await test.db
-        .selectFrom('mentions')
-        .where('contents', 'is not', null)
-        .selectAll()
-        .execute()
-
-      expect(waiting).toHaveLength(1)
-    })
-
-    const second = await connectLive(test)
-
-    expect(await second.received(1)).toEqual([beans])
-    second.accept(String(beans?.['id']))
-    fake.say({
-      id: '1190000000000000302',
-      channel_id: DISCORD.thread,
-      content: `<@${DISCORD.bot}> watered.`,
-      timestamp: '2027-01-04T12:02:00.000Z',
+      id: messageId(1),
+      timestamp: timeOf(1),
       author: { id: DISCORD.orion, username: 'orion', bot: true },
     })
-    expect((await second.received(2))[1]).toEqual(watered)
+    sayMany(fake, 2, 2)
+    await becomesStored(test, 1)
+    expect((await (await connectLive(test)).received(1)).map(({ id }) => id)).toEqual([idOf(2)])
+
+    const { body } = await test.sam.get(`/api/accounts/${account}`).expect(200)
+
+    expect(body.mentions.lastAt).toBe(timeOf(2))
+  })
+
+  it('sends nothing on a connection before the Runtime has described itself there', async () => {
+    const { fake, test, idOf } = await start()
+    const described = await connectLive(test)
+
+    sayMany(fake, 1, 1)
+    await described.received(1)
+
+    const newer = await openLive(test)
+
+    if (typeof newer === 'number') {
+      throw new Error('The router refused the connection.')
+    }
+
+    sayMany(fake, 2, 2)
+    await described.received(2)
+    expect(await newer.received(0)).toEqual([])
+    newer.describe({ machines: ['willow'] })
+    expect((await newer.received(2)).map(({ id }) => id)).toEqual([idOf(1), idOf(2)])
+
+    const { body } = await test.sam.get('/api/apps').expect(200)
+
+    expect(body[0].machines).toEqual(['willow'])
+  })
+
+  it.each([
+    ['mentions are turned off', { mentions: false }, 'mentions_off'],
+    ['the group is deleted', { groups: [{ id: 'group-seeds', name: 'Seeds' }] }, 'group_deleted'],
+  ])('deletes what waits and keeps nothing new while %s', async (_, change, problem) => {
+    const { fake, test, account, idOf } = await start()
+    const live = await connectLive(test)
+    const problemShown = async () => {
+      const { body } = await test.sam.get(`/api/accounts/${account}/rules`).expect(200)
+
+      return body[0].problem
+    }
+
+    sayMany(fake, 1, 1)
+    await live.received(1)
+    live.describe(change)
+    await becomes(async () => expect(await problemShown()).toBe(problem))
+    sayMany(fake, 2, 2)
+    await becomes(async () => {
+      const { body } = await test.sam.get(`/api/accounts/${account}`).expect(200)
+
+      expect(body.mentions.lastAt).toBe(timeOf(2))
+    })
+    live.describe()
+    await becomes(async () => expect(await problemShown()).toBeNull())
+    sayMany(fake, 3, 3)
+    expect((await live.received(2)).map(({ id }) => id)).toEqual([idOf(1), idOf(3)])
+    expect((await (await connectLive(test)).received(1)).map(({ id }) => id)).toEqual([idOf(3)])
+  })
+
+  it('closes with 4401 when the app is disconnected, and the rule stops', async () => {
+    const { test, account, appId } = await start()
+    const live = await connectLive(test)
+
+    await test.sam.delete(`/api/apps/${appId}`).expect(204)
+    expect(await live.closed).toBe(4401)
+
+    const { body } = await test.sam.get(`/api/accounts/${account}/rules`).expect(200)
+
+    expect(body[0].problem).toBe('app_disconnected')
+  })
+
+  it('sends nothing to the Runtime of somebody else', async () => {
+    const { fake, test, account, idOf } = await start()
+    const alex = await test.person('Alex')
+    const { access_token: token } = await test.app
+      .get(AppsService)
+      .signIn(alex.ownerId, { name: 'Mycelium Runtime', network: RUNTIME.network, machines: ['willow'] })
+    const live = await connectLive(test)
+    const other = await openLive(test, { token })
+
+    if (typeof other === 'number') {
+      throw new Error('The router refused the connection.')
+    }
+
+    other.describe()
+    sayMany(fake, 1, 1)
+    await live.received(1)
+    other.accept(idOf(1))
+    other.socket.close()
+    await other.closed
+    expect(await other.received(0)).toEqual([])
+    expect((await (await connectLive(test)).received(1)).map(({ account: id }) => id)).toEqual([account])
   })
 
   it('sends what was not accepted again on a new connection, oldest first', async () => {
@@ -251,6 +349,9 @@ describe('delivering mentions', () => {
     const fake = await startDiscord()
     const before = await startRouter({}, { database })
     const account = await connectDiscord(before, fake)
+
+    await addRule(before, account, { appId: await connectedRuntime(before) })
+
     const first = await connectLive(before)
 
     sayMany(fake, 1, 2)
@@ -265,9 +366,12 @@ describe('delivering mentions', () => {
 
       expect(accepted).toHaveLength(1)
     })
+
+    const token = await runtimeToken(before)
+
     await before.close()
 
-    const after = await connectLive(await startRouter({}, { database }))
+    const after = await connectLive(await startRouter({}, { database }), { token })
 
     expect((await after.received(1)).map(({ message }) => message)).toEqual([messageId(2)])
   })
@@ -327,8 +431,8 @@ describe('delivering mentions', () => {
 
     sayMany(fake, 1, 100)
     await live.received(100)
-    await test.runtime.patch(`/api/accounts/${account}`, { enabled: false }).expect(200)
-    await test.runtime.patch(`/api/accounts/${account}`, { enabled: true }).expect(200)
+    await test.sam.patch(`/api/accounts/${account}`, { enabled: false }).expect(200)
+    await test.sam.patch(`/api/accounts/${account}`, { enabled: true }).expect(200)
     live.accept(idOf(1))
     await becomes(() => expect(fake.gateway.received).toHaveLength(2))
     sayMany(fake, 101, 101)
@@ -385,7 +489,13 @@ describe('delivering mentions', () => {
     expect(await live.received(1)).toHaveLength(1)
   })
 
-  it.each(['not json', '{}', '{"accepted":1}'])('closes with 1008 after %s', async (text) => {
+  it.each([
+    'not json',
+    '{}',
+    '{"accepted":1}',
+    '{"runtime":{}}',
+    JSON.stringify({ runtime: { ...RUNTIME, network: 'another-network' } }),
+  ])('closes with 1008 after %s', async (text) => {
     const live = await connectLive(await startRouter())
 
     live.socket.send(text)
@@ -418,7 +528,7 @@ describe('delivering mentions', () => {
 
     const { fake, test } = await start()
     const answering = await connectLive(test)
-    const silent = await connectLive(test, { autoPong: false })
+    const silent = await connectLive(test, { options: { autoPong: false } })
 
     expect(await silent.closed).toBe(1006)
     sayMany(fake, 1, 1)
@@ -452,7 +562,7 @@ it('has no servers for an account of another service', async () => {
 
   await insertAccount(test, id, 'zulip', 'https://chat.example.com', {})
 
-  const { status, body } = await test.runtime.get(`/api/accounts/${id}/servers`)
+  const { status, body } = await test.sam.get(`/api/accounts/${id}/servers`)
 
   expect([status, body.code]).toEqual([400, 'mentions_unsupported'])
 })

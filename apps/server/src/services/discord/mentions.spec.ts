@@ -11,6 +11,7 @@ import {
   connectLive,
   DISCORD,
   type FakeDiscord,
+  listeningToAnyone,
   signedIn,
   startDiscord,
   startRouter,
@@ -29,7 +30,7 @@ const identified = (fake: FakeDiscord) => fake.gateway.received.filter((message)
 async function start() {
   const fake = await startDiscord()
   const test = await startRouter()
-  const account = await connectDiscord(test, fake)
+  const account = await listeningToAnyone(test, await connectDiscord(test, fake))
 
   return { fake, test, account }
 }
@@ -55,7 +56,7 @@ async function mentionOf(change: Record<string, unknown>, prepare: (fake: FakeDi
 describe('a Discord mention', () => {
   it('is a message that names the bot', async () => {
     expect(await mentionOf({})).toMatchObject({
-      service: 'discord',
+      service: 'Discord',
       server: { id: DISCORD.server, name: 'Garden club' },
       place: { id: DISCORD.channel, name: 'planting', parent: null },
       author: { id: DISCORD.sam, name: 'Sam', bot: false },
@@ -80,6 +81,11 @@ describe('a Discord mention', () => {
     ['a message without a mention', { mentions: [{ id: DISCORD.alex }] }],
     ['a message that names another role', { mentions: [], mention_roles: ['1190000000000000801'] }],
     ['a message of the bot itself', { author: { id: DISCORD.bot, username: 'mycelium-bot', bot: true } }],
+    ['a message of another bot', { author: { id: DISCORD.orion, username: 'orion', bot: true } }],
+    [
+      'a message of a webhook',
+      { author: { id: '1190000000000000260', username: 'Weather' }, webhook_id: '1190000000000000260' },
+    ],
   ])('is not %s', async (_, change) => {
     const [first] = await mentionsFrom((fake) => {
       fake.say(change)
@@ -94,22 +100,6 @@ describe('a Discord mention', () => {
       id: DISCORD.thread,
       name: 'beans',
       parent: { id: DISCORD.channel, name: 'planting' },
-    })
-  })
-
-  it('marks another bot as the author', async () => {
-    const author = { id: DISCORD.orion, username: 'orion', bot: true }
-
-    expect((await mentionOf({ author }))?.author).toEqual({ id: DISCORD.orion, name: 'orion', bot: true })
-  })
-
-  it('marks a webhook as a bot', async () => {
-    const author = { id: '1190000000000000260', username: 'Weather' }
-
-    expect((await mentionOf({ author, webhook_id: author.id }))?.author).toEqual({
-      id: author.id,
-      name: 'Weather',
-      bot: true,
     })
   })
 
@@ -183,7 +173,7 @@ describe('the Discord gateway', () => {
     const fake = await startDiscord()
     const before = await startRouter({}, { database })
 
-    await connectDiscord(before, fake)
+    await listeningToAnyone(before, await connectDiscord(before, fake))
     fake.say()
     await becomesStored(before, 1)
     fake.say({ id: '1190000000000000302', mentions: [] })
@@ -260,7 +250,7 @@ describe('the Discord gateway', () => {
 
     fake.gateway.closeWith(code)
     await becomes(async () => {
-      const { body } = await test.runtime.get(`/api/accounts/${account}`)
+      const { body } = await test.sam.get(`/api/accounts/${account}`)
 
       expect(body.mentions.error).toBe(text)
     })
@@ -269,6 +259,7 @@ describe('the Discord gateway', () => {
 
   it('shows what to do when the token is refused', async () => {
     WAITS.firstMs = 10
+    WAITS.refusedMs = 500
 
     const { fake, test, account } = await start()
 
@@ -276,10 +267,15 @@ describe('the Discord gateway', () => {
     fake.gateway.behaviour.resumes = false
     fake.gateway.closeWith(1001)
     await becomes(async () => {
-      const { body } = await test.runtime.get(`/api/accounts/${account}`)
+      const { body } = await test.sam.get(`/api/accounts/${account}`)
 
-      expect(body.mentions.error).toBe(TOKEN_REFUSED)
+      expect(body).toMatchObject({ status: 'login_refused', mentions: { error: TOKEN_REFUSED } })
     })
+    fake.answers.set('/gateway/bot', { url: fake.gateway.url })
+    await signedIn(test, account)
+    await becomes(async () =>
+      expect((await test.sam.get(`/api/accounts/${account}`)).body.status).toBe('connected'),
+    )
   })
 })
 
@@ -295,7 +291,7 @@ describe('the servers, channels and people of a Discord account', () => {
 
     prepare(fake.answers, fake)
 
-    const { status, body } = await test.runtime.get(`/api/accounts/${account}${path}`)
+    const { status, body } = await test.sam.get(`/api/accounts/${account}${path}`)
 
     return { status, body, fake }
   }

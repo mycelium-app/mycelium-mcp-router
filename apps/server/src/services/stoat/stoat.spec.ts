@@ -182,7 +182,7 @@ beforeEach(async () => {
     })
   })
   agent = await connectAgent(test)
-  await test.runtime
+  await test.sam
     .post('/api/accounts', {
       kind: 'stoat',
       name: 'Stoat',
@@ -220,7 +220,7 @@ describe('stoat', () => {
 
     expect(verified.map((request) => request.headers['x-bot-token'])).toEqual([TOKEN])
 
-    await test.runtime
+    await test.sam
       .post('/api/accounts', {
         kind: 'stoat',
         name: 'Stoat user',
@@ -236,7 +236,7 @@ describe('stoat', () => {
         .map((request) => ['x-session-token', 'x-bot-token'].find((name) => request.headers[name] === TOKEN)),
     ).toEqual(['x-bot-token', 'x-session-token'])
 
-    const refused = await test.runtime
+    const refused = await test.sam
       .post('/api/accounts', {
         kind: 'stoat',
         name: 'Other',
@@ -258,7 +258,7 @@ describe('stoat', () => {
     })
     expect(refused.text).not.toContain('invented-wrong-token')
 
-    const unreachable = await test.runtime
+    const unreachable = await test.sam
       .post('/api/accounts', {
         kind: 'stoat',
         name: 'Unreachable',
@@ -279,7 +279,7 @@ describe('stoat', () => {
       ],
     })
 
-    const invalid = await test.runtime
+    const invalid = await test.sam
       .post('/api/accounts', {
         kind: 'stoat',
         name: 'Other2',
@@ -475,7 +475,7 @@ describe('stoat', () => {
 
     eventsAddress = `ws://localhost:${otherPort}/`
 
-    await test.runtime
+    await test.sam
       .post('/api/accounts', {
         kind: 'stoat',
         name: 'Elsewhere',

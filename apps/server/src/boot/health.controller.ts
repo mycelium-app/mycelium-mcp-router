@@ -1,11 +1,14 @@
 import { Controller, Get, Inject } from '@nestjs/common'
 import { sql } from 'kysely'
 
+import { Public } from '../auth/actor.js'
+
 import { unavailable } from '../common/problem.js'
 import { DATABASE_TIMEOUT_MS } from '../constants.js'
 import { DB, type Db } from '../db/database.js'
 import { BootService } from './boot.service.js'
 
+@Public()
 @Controller()
 export class HealthController {
   constructor(

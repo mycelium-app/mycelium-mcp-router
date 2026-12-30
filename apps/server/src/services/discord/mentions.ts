@@ -3,6 +3,7 @@ import { parsed } from '../http.js'
 import {
   type Credentials,
   ListeningRefused,
+  LoginRefused,
   type Mention,
   type MentionEvents,
   type MentionSource,
@@ -41,7 +42,7 @@ async function gatewayOf(credentials: Credentials): Promise<string> {
   const reply = await discordReply(request)
 
   if (reply.status === 401) {
-    throw new ListeningRefused(TOKEN_REFUSED)
+    throw new LoginRefused(TOKEN_REFUSED)
   }
 
   const gateway = textAt(reply.json, 'url')
@@ -113,7 +114,7 @@ class Reader {
     const place = textAt(message, 'channel_id') ?? ''
 
     return {
-      service: 'discord',
+      service: 'Discord',
       message: id,
       at: timeOf(message),
       server: server === undefined ? null : { id: server, name: await this.serverName(server) },
@@ -274,7 +275,7 @@ async function listen(
         }
 
         if (socket.closeCode === 4004) {
-          throw new ListeningRefused(TOKEN_REFUSED)
+          throw new LoginRefused(TOKEN_REFUSED)
         }
 
         if (socket.closeCode === 4014) {

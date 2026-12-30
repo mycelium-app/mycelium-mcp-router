@@ -5,7 +5,7 @@ import PostalMime, { type Email } from 'postal-mime'
 import type { SMTPSentMessageInfo } from 'nodemailer/lib/smtp-transport/index.js'
 
 import type { Credentials } from '../service.js'
-import { ServiceError } from '../service.js'
+import { LoginRefused, ServiceError } from '../service.js'
 
 import { type CallState, closeQuietly, connect, smtpRefused, smtpTransport } from './connect.js'
 import { addressEntries, readHeaders } from './read.js'
@@ -153,8 +153,12 @@ export async function sendMessage(
       signal: call.signal,
     })
   } catch (error) {
-    if ((error as { code?: string }).code === 'EAUTH') {
-      throw new ServiceError(smtpRefused(settings.smtpHost), 'secret')
+    const { code, responseCode = 0 } = error as { code?: string; responseCode?: number }
+
+    if (code === 'EAUTH') {
+      const text = smtpRefused(settings.smtpHost)
+
+      throw responseCode >= 500 ? new LoginRefused(text) : new ServiceError(text)
     }
 
     throw new ServiceError(`The SMTP server did not accept the message: ${errorText(error)}`)

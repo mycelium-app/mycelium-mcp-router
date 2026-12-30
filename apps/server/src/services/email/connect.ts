@@ -5,7 +5,7 @@ import { ImapFlow } from 'imapflow'
 import { createTransport } from 'nodemailer'
 
 import type { Credentials, Verified } from '../service.js'
-import { ServiceError } from '../service.js'
+import { LoginRefused, ServiceError } from '../service.js'
 
 import {
   EXTRA_CA_VARIABLE,
@@ -59,7 +59,15 @@ const CERTIFICATE_CODES = new Set([
   'IP_ADDRESS_MISMATCH',
 ])
 
-type ConnectFailure = { code?: string; message?: string; tlsFailed?: boolean; responseStatus?: string }
+type ConnectFailure = {
+  code?: string
+  message?: string
+  tlsFailed?: boolean
+  responseStatus?: string
+  serverResponseCode?: string
+}
+
+const TEMPORARY_CODES = new Set(['UNAVAILABLE', 'INUSE', 'LIMIT', 'SERVERBUG'])
 
 function classify(error: unknown, host: string): ServiceError {
   const failure = error as ConnectFailure
@@ -81,7 +89,9 @@ function classify(error: unknown, host: string): ServiceError {
   }
 
   if (failure.responseStatus === 'NO' || failure.responseStatus === 'BAD') {
-    return new ServiceError(IMAP_LOGIN_REFUSED, 'secret')
+    return TEMPORARY_CODES.has(failure.serverResponseCode ?? '')
+      ? new ServiceError(IMAP_LOGIN_REFUSED)
+      : new LoginRefused(IMAP_LOGIN_REFUSED)
   }
 
   return new ServiceError(unreachableServer('IMAP', host), 'imap_host')

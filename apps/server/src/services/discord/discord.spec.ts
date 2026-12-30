@@ -162,7 +162,7 @@ beforeEach(async () => {
     })
   })
   agent = await connectAgent(test)
-  await test.runtime
+  await test.sam
     .post('/api/accounts', {
       kind: 'discord',
       name: 'Discord',
@@ -204,7 +204,7 @@ describe('discord', () => {
     expect(standIn.seen[0]).toMatchObject({ method: 'GET', path: '/users/@me' })
     expect(standIn.seen[0]?.headers.authorization).toBe(`Bot ${TOKEN}`)
 
-    const refused = await test.runtime
+    const refused = await test.sam
       .post('/api/accounts', {
         kind: 'discord',
         name: 'Other',
@@ -227,7 +227,7 @@ describe('discord', () => {
     })
     expect(refused.text).not.toContain('invented-wrong-token')
 
-    const unreachable = await test.runtime
+    const unreachable = await test.sam
       .post('/api/accounts', {
         kind: 'discord',
         name: 'Unreachable',

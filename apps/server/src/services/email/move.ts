@@ -2,7 +2,7 @@ import { type ImapFlow } from 'imapflow'
 
 import { at } from '../../common/values.js'
 import type { CallContext, Sibling } from '../service.js'
-import { ServiceError } from '../service.js'
+import { LoginRefused, ServiceError } from '../service.js'
 
 import { type CallState, closeQuietly, connect } from './connect.js'
 import { fetchAll } from './read.js'
@@ -253,7 +253,11 @@ export async function deleteOrMove(
       call.throwIfExpired()
 
       const destinationSettings = parseSettings(destination.credentials.settings)
-      const target = await connect(destinationSettings, destination.credentials, call)
+      const target = await connect(destinationSettings, destination.credentials, call).catch(
+        (error: unknown) => {
+          throw error instanceof LoginRefused ? new ServiceError(error.message) : error
+        },
+      )
       let appended: unknown
 
       try {

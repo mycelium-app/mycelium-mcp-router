@@ -2,6 +2,11 @@
   "name": "@router/server",
   "private": true,
   "type": "module",
+  "exports": {
+    "./*": {
+      "router-source": "./src/*.ts"
+    }
+  },
   "files": [
     "src/services/actual/LICENSE-actual.txt",
     "dist"
@@ -22,9 +27,9 @@
     "fflate": "catalog:",
     "html-to-text": "catalog:",
     "imapflow": "catalog:",
-    "jose": "catalog:",
     "kysely": "catalog:",
     "nodemailer": "catalog:",
+    "openid-client": "catalog:",
     "pg": "catalog:",
     "postal-mime": "catalog:",
     "reflect-metadata": "catalog:",
@@ -43,6 +48,7 @@
     "@types/pg": "catalog:",
     "@types/supertest": "catalog:",
     "@types/ws": "catalog:",
+    "jose": "catalog:",
     "supertest": "catalog:"
   }
 }

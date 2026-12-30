@@ -111,7 +111,7 @@ beforeEach(async () => {
   })
   foreignBase = other.url
   agent = await connectAgent(test)
-  await test.runtime
+  await test.sam
     .post('/api/accounts', {
       kind: 'paperless',
       name: 'Paperless',
@@ -147,7 +147,7 @@ describe('paperless', () => {
     expect(verify?.headers.authorization).toBe(`Token ${TOKEN}`)
     expect(verify?.headers.accept).toBe('application/json; version=9')
 
-    const refused = await test.runtime
+    const refused = await test.sam
       .post('/api/accounts', {
         kind: 'paperless',
         name: 'Other',
@@ -169,7 +169,7 @@ describe('paperless', () => {
     })
     expect(refused.text).not.toContain('invented-wrong-token')
 
-    const unreachable = await test.runtime
+    const unreachable = await test.sam
       .post('/api/accounts', {
         kind: 'paperless',
         name: 'Unreachable',

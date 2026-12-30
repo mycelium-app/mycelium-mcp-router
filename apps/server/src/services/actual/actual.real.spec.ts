@@ -354,7 +354,7 @@ describe.skipIf(process.env.ACTUAL_IN_DOCKER !== '1')('actual against a real Act
   let agent: TestAgent
 
   function addAccount(password: string, settings: Record<string, unknown>) {
-    return test.runtime.post('/api/accounts', {
+    return test.sam.post('/api/accounts', {
       kind: 'actual',
       name: 'Actual Budget',
       address: real.address,
@@ -374,7 +374,7 @@ describe.skipIf(process.env.ACTUAL_IN_DOCKER !== '1')('actual against a real Act
     await test.clear()
     await addAccount(SERVER_PASSWORD, settings).expect(201)
 
-    const listed = await test.runtime.get('/api/accounts').expect(200)
+    const listed = await test.sam.get('/api/accounts').expect(200)
 
     expect(listed.text).not.toContain(SERVER_PASSWORD)
     expect(listed.text).not.toContain(BUDGET_PASSWORD)

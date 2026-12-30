@@ -2,7 +2,7 @@ import { at, listAt, textAt } from '../../common/values.js'
 import { parsed } from '../http.js'
 import {
   type Credentials,
-  ListeningRefused,
+  LoginRefused,
   type Mention,
   type MentionEvents,
   type MentionSource,
@@ -71,7 +71,7 @@ class Reader {
     const { server } = channel
 
     return {
-      service: 'stoat',
+      service: 'Stoat',
       message: id,
       at: millisOfId(id) ?? 0,
       server: server === null ? null : { id: server, name: await this.serverName(server) },
@@ -216,7 +216,7 @@ async function listen(
       const type = at(event, 'type')
 
       if (type === 'Error') {
-        throw new ListeningRefused(TOKEN_REFUSED)
+        throw new LoginRefused(TOKEN_REFUSED)
       } else if (type === 'Ready') {
         reader.learn(event)
         on.signedIn(reader.ownName)

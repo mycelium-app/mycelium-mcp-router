@@ -3,10 +3,11 @@ import { FormData } from 'undici'
 
 import { send as httpSend, Unreachable, type HttpRequest, type Reply } from '../http.js'
 import type { Credentials } from '../service.js'
-import { ServiceError } from '../service.js'
+import { LoginRefused, ServiceError } from '../service.js'
 
 export const DEFAULT_LIMIT = 20
 export const MAX_LIMIT = 100
+export const CHECK_PATH = 'space/'
 
 export function failure(kind: 'unreachable' | 'refused' | 'other', message: string): ServiceError {
   return new ServiceError(message, kind === 'refused' ? 'secret' : 'address')
@@ -100,10 +101,10 @@ export async function send(
   const body = reply.json
 
   if (status === 401 || status === 403) {
-    throw failure(
-      'refused',
-      `${host} did not accept the API token. Check the token has the scope read write and has not expired, or create a new one in Tandoor under Settings, then API.`,
-    )
+    const text = `${host} did not accept the API token. Check the token has the scope read write and has not expired, or create a new one in Tandoor under Settings, then API.`
+    const isAccepted = status === 403 && path !== CHECK_PATH && (await accepts(credentials))
+
+    throw isAccepted ? failure('refused', text) : new LoginRefused(text)
   }
 
   if (status === 404) {
@@ -126,6 +127,13 @@ export async function send(
   }
 
   return body
+}
+
+function accepts(credentials: Credentials): Promise<boolean> {
+  return send(credentials, 'GET', CHECK_PATH).then(
+    () => true,
+    (error: unknown) => !(error instanceof LoginRefused),
+  )
 }
 
 export function textArgument(args: unknown, key: string, message: string): string {

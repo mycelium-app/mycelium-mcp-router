@@ -11,13 +11,14 @@ import {
   Post,
   Req,
   Res,
-  UseGuards,
 } from '@nestjs/common'
 import type { Request, Response } from 'express'
 
-import { Problem } from '../common/problem.js'
-import { ACCOUNTS_PATH } from '../constants.js'
-import { RuntimeGuard } from '../runtime/runtime.guard.js'
+import { CurrentPerson, type Person, Public } from '../auth/actor.js'
+import { AuthService } from '../auth/auth.service.js'
+import { cookieOf } from '../auth/credentials.js'
+import { Problem, signInRequired } from '../common/problem.js'
+import { ACCOUNTS_PATH, SESSION_COOKIE } from '../constants.js'
 import { closingPage } from './closing-page.js'
 import {
   type Account,
@@ -25,41 +26,54 @@ import {
   accountChange,
   type AccountCheck,
   accountCheck,
+  type CheckedLogin,
   type NewAccount,
   newAccount,
   type SavedApps,
+  type ServiceDescriptions,
 } from './accounts.schemas.js'
 import { AccountsService } from './accounts.service.js'
 
 @Controller(ACCOUNTS_PATH)
 export class AccountsController {
-  constructor(@Inject(AccountsService) private readonly accounts: AccountsService) {}
+  constructor(
+    @Inject(AccountsService) private readonly accounts: AccountsService,
+    @Inject(AuthService) private readonly auth: AuthService,
+  ) {}
 
-  @UseGuards(RuntimeGuard)
   @Post()
-  create(@Body({ schema: newAccount }) body: NewAccount): Promise<Account & { found: unknown }> {
-    return this.accounts.create(body)
+  create(
+    @CurrentPerson() person: Person,
+    @Body({ schema: newAccount }) body: NewAccount,
+  ): Promise<Account & CheckedLogin> {
+    return this.accounts.create(person.ownerId, body)
   }
 
-  @UseGuards(RuntimeGuard)
   @Post('check')
   @HttpCode(200)
-  check(@Body({ schema: accountCheck }) body: AccountCheck): Promise<{ found: unknown }> {
-    return this.accounts.check(body)
+  check(
+    @CurrentPerson() person: Person,
+    @Body({ schema: accountCheck }) body: AccountCheck,
+  ): Promise<CheckedLogin> {
+    return this.accounts.check(person.ownerId, body)
   }
 
-  @UseGuards(RuntimeGuard)
   @Get()
-  list(): Promise<Account[]> {
-    return this.accounts.list()
+  list(@CurrentPerson() person: Person): Promise<Account[]> {
+    return this.accounts.list(person.ownerId)
   }
 
-  @UseGuards(RuntimeGuard)
+  @Get('services')
+  services(): ServiceDescriptions {
+    return this.accounts.describedServices()
+  }
+
   @Get('apps/:kind')
-  apps(@Param('kind') kind: string): Promise<SavedApps> {
-    return this.accounts.savedApps(kind)
+  apps(@CurrentPerson() person: Person, @Param('kind') kind: string): Promise<SavedApps> {
+    return this.accounts.savedApps(person.ownerId, kind)
   }
 
+  @Public()
   @Get('callback/:kind')
   async callback(
     @Param('kind') kind: string,
@@ -69,9 +83,16 @@ export class AccountsController {
     const query = new URLSearchParams(request.originalUrl.split('?')[1] ?? '')
 
     try {
-      const { name } = await this.accounts.finishSignIn(kind, query)
+      const token = cookieOf(request, SESSION_COOKIE)
+      const person = token ? await this.auth.personOf(token) : undefined
 
-      response.type('html').send(closingPage(`${name} is signed in. You can close this tab.`))
+      if (!person) {
+        throw signInRequired()
+      }
+
+      const { id } = await this.accounts.finishSignIn(person.ownerId, kind, query)
+
+      response.redirect(`/accounts/${id}`)
     } catch (error) {
       if (!(error instanceof Problem)) {
         throw error
@@ -81,39 +102,38 @@ export class AccountsController {
     }
   }
 
-  @UseGuards(RuntimeGuard)
   @Get(':id')
-  get(@Param('id', ParseUUIDPipe) id: string): Promise<Account> {
-    return this.accounts.get(id)
+  get(@CurrentPerson() person: Person, @Param('id', ParseUUIDPipe) id: string): Promise<Account> {
+    return this.accounts.get(person.ownerId, id)
   }
 
-  @UseGuards(RuntimeGuard)
   @Patch(':id')
   update(
+    @CurrentPerson() person: Person,
     @Param('id', ParseUUIDPipe) id: string,
     @Body({ schema: accountChange }) body: AccountChange,
   ): Promise<Account> {
-    return this.accounts.update(id, body)
+    return this.accounts.update(person.ownerId, id, body)
   }
 
-  @UseGuards(RuntimeGuard)
   @Delete(':id')
   @HttpCode(204)
-  delete(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
-    return this.accounts.delete(id)
+  delete(@CurrentPerson() person: Person, @Param('id', ParseUUIDPipe) id: string): Promise<void> {
+    return this.accounts.delete(person.ownerId, id)
   }
 
-  @UseGuards(RuntimeGuard)
   @Post(':id/sign-in')
   @HttpCode(200)
-  startSignIn(@Param('id', ParseUUIDPipe) id: string): Promise<{ address: string }> {
-    return this.accounts.startSignIn(id)
+  startSignIn(
+    @CurrentPerson() person: Person,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<{ address: string }> {
+    return this.accounts.startSignIn(person.ownerId, id)
   }
 
-  @UseGuards(RuntimeGuard)
   @Delete(':id/sign-in')
   @HttpCode(204)
-  signOut(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
-    return this.accounts.signOut(id)
+  signOut(@CurrentPerson() person: Person, @Param('id', ParseUUIDPipe) id: string): Promise<void> {
+    return this.accounts.signOut(person.ownerId, id)
   }
 }

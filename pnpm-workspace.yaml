@@ -39,3 +39,11 @@ catalog:
   zod: ^4.6.6
   '@actual-app/crdt': ^3.1.4
   fflate: ^0.8.4
+  '@fontsource-variable/inter': ^6.0.1
+  '@sveltejs/vite-plugin-svelte': ^7.4.0
+  openid-client: ^6.9.0
+  playwright-core: ^1.66.1
+  prettier-plugin-svelte: ^4.1.1
+  svelte: ^5.63.0
+  svelte-check: ^4.8.2
+  vite: ^8.4.6

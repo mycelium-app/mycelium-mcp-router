@@ -7,12 +7,14 @@ import {
   connectLive,
   connectStoat,
   type FakeStoat,
+  listeningToAnyone,
   startRouter,
   startStoat,
   STOAT,
 } from '../../testing/mentions.js'
 import { STOAT_LIMITS } from './mentions.js'
 
+const JOINED = '01JGQ0Y0C2D3E4F5G6H7J8K9MC'
 const LATER = '01MBG96030ABCDEFGHJKMNPQRT'
 
 async function start(prepare: (fake: FakeStoat) => void = () => {}) {
@@ -22,7 +24,9 @@ async function start(prepare: (fake: FakeStoat) => void = () => {}) {
 
   const test = await startRouter()
 
-  return { fake, test, account: await connectStoat(test, fake) }
+  const account = await listeningToAnyone(test, await connectStoat(test, fake), [STOAT.server, JOINED])
+
+  return { fake, test, account }
 }
 
 async function mentionOf(change: Record<string, unknown>, prepare: (fake: FakeStoat) => void = () => {}) {
@@ -39,7 +43,7 @@ const onServer = { channel: STOAT.channel, mentions: [STOAT.own] }
 describe('a Stoat mention', () => {
   it('is a direct message', async () => {
     expect(await mentionOf({})).toMatchObject({
-      service: 'stoat',
+      service: 'Stoat',
       message: STOAT.message,
       server: null,
       place: { id: STOAT.direct, name: null, parent: null },
@@ -62,6 +66,11 @@ describe('a Stoat mention', () => {
   it.each([
     ['a message without a mention', { channel: STOAT.channel, mentions: [STOAT.willow] }],
     ['a message of the account itself', { author: STOAT.own }],
+    [
+      'a message of a bot',
+      { user: { _id: STOAT.helper, username: 'helper', bot: { owner: STOAT.robin } }, author: STOAT.helper },
+    ],
+    ['a message of a webhook', { author: STOAT.helper, webhook: { name: 'Weather' } }],
     ['a system message', { system: { type: 'user_joined', id: STOAT.robin } }],
   ])('is not %s', async (_, change) => {
     const { fake, test } = await start()
@@ -72,21 +81,15 @@ describe('a Stoat mention', () => {
     expect((await live.received(1))[0]?.message).toBe(LATER)
   })
 
-  it('shows the nickname and marks a bot', async () => {
+  it('shows the nickname', async () => {
     const mention = await mentionOf({
       ...onServer,
       author: STOAT.helper,
-      user: { _id: STOAT.helper, username: 'helper', bot: { owner: STOAT.robin } },
+      user: { _id: STOAT.helper, username: 'helper' },
       member: { nickname: 'Pump helper' },
     })
 
-    expect(mention?.author).toEqual({ id: STOAT.helper, name: 'Pump helper', bot: true })
-  })
-
-  it('marks a webhook as a bot', async () => {
-    const mention = await mentionOf({ ...onServer, author: STOAT.helper, webhook: { name: 'Weather' } })
-
-    expect(mention?.author).toEqual({ id: STOAT.helper, name: 'Weather', bot: true })
+    expect(mention?.author).toEqual({ id: STOAT.helper, name: 'Pump helper', bot: false })
   })
 
   it('lists its attachments by name', async () => {
@@ -123,7 +126,7 @@ describe('a Stoat mention', () => {
   it('knows a server the account joined later', async () => {
     const { fake, test } = await start()
     const live = await connectLive(test)
-    const server = '01JGQ0Y0C2D3E4F5G6H7J8K9MC'
+    const server = JOINED
     const channel = '01JGQ0Y0C2D3E4F5G6H7J8K9MD'
 
     fake.events.send({
@@ -162,7 +165,7 @@ describe('the connection for Stoat events', () => {
 
     fake.events.send({ type: 'Error', error: 'InvalidSession' })
     await becomes(async () => {
-      const { body } = await test.runtime.get(`/api/accounts/${account}`)
+      const { body } = await test.sam.get(`/api/accounts/${account}`)
 
       expect(body.mentions.error).toBe(
         'Stoat did not accept this token. Check that it is current and that the token type matches it, then try again.',
@@ -197,7 +200,7 @@ describe('the servers, channels and people of a Stoat account', () => {
       fake.answers.set(members, everybody)
       prepare(fake)
     })
-    const { status, body } = await test.runtime.get(`/api/accounts/${account}${path}`)
+    const { status, body } = await test.sam.get(`/api/accounts/${account}${path}`)
 
     return { status, body }
   }

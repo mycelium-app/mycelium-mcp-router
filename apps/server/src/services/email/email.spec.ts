@@ -41,7 +41,7 @@ function addAccount(
   overrides: Record<string, unknown> = {},
   secret = PASSWORD,
 ) {
-  return test.runtime.post('/api/accounts', {
+  return test.sam.post('/api/accounts', {
     kind: 'email',
     name,
     address: '',
@@ -103,7 +103,7 @@ describe('email', () => {
   })
 
   it('verifies against IMAP and SMTP, refuses bad settings and logins on their fields, and never returns the password', async () => {
-    const listed = await test.runtime.get('/api/accounts').expect(200)
+    const listed = await test.sam.get('/api/accounts').expect(200)
 
     expect(listed.text).not.toContain(PASSWORD)
     expect(listed.body.find((row: { kind: string }) => row.kind === 'email').settings.imap_port).toBe(
@@ -118,7 +118,7 @@ describe('email', () => {
     })
     expect(wrong.text).not.toContain('invented-wrong-password')
 
-    const noServer = await test.runtime
+    const noServer = await test.sam
       .post('/api/accounts', {
         kind: 'email',
         name: 'Other',
@@ -379,20 +379,8 @@ describe('email', () => {
     expect(fake.mail.moved).toEqual([])
   })
 
-  it('moves between accounts only after the copy, keeping MIME, flags and date, and refuses it without the signed call', async () => {
+  it('moves between accounts only after the copy, keeping MIME, flags and date', async () => {
     const archive = await addArchive()
-
-    const refused = await agent.call('mail__move_message', {
-      id: '5',
-      destination_account: archive.id,
-      destination_folder: 'Sent',
-    })
-
-    expect(refused.isError).toBe(true)
-    expect(refused.text).toBe(
-      'Moving to another account is not possible yet. Leave destination_account out to move within this account.',
-    )
-    expect(fake.mail.removed).toEqual([])
 
     const accounts = await agent.call('mail__list_accounts', {})
 
@@ -403,11 +391,11 @@ describe('email', () => {
     )
     expect(JSON.stringify(accounts.json)).not.toContain(PASSWORD)
 
-    const moved = await agent.call(
-      'mail__move_message',
-      { id: '5', destination_account: archive.id, destination_folder: 'Sent' },
-      { accounts: [archive.id] },
-    )
+    const moved = await agent.call('mail__move_message', {
+      id: '5',
+      destination_account: archive.id,
+      destination_folder: 'Sent',
+    })
 
     expect(moved.isError).toBe(false)
     expect(moved.json).toMatchObject({
@@ -438,11 +426,11 @@ describe('email', () => {
 
   it('refuses a destination that is not an enabled email account', async () => {
     const unknown = randomUUID()
-    const moved = await agent.call(
-      'mail__move_message',
-      { id: '5', destination_account: unknown, destination_folder: 'Sent' },
-      { accounts: [unknown] },
-    )
+    const moved = await agent.call('mail__move_message', {
+      id: '5',
+      destination_account: unknown,
+      destination_folder: 'Sent',
+    })
 
     expect(moved.isError).toBe(true)
     expect(moved.text).toBe('Choose a destination from your enabled Email integrations using list_accounts.')
@@ -454,11 +442,11 @@ describe('email', () => {
     const archive = await addArchive()
     archive.server.mail.rejectAppend = true
 
-    const moved = await agent.call(
-      'mail__move_message',
-      { id: '5', destination_account: archive.id, destination_folder: 'Sent' },
-      { accounts: [archive.id] },
-    )
+    const moved = await agent.call('mail__move_message', {
+      id: '5',
+      destination_account: archive.id,
+      destination_folder: 'Sent',
+    })
 
     expect(moved.isError).toBe(true)
     expect(moved.text).toContain('source was not changed')
@@ -473,11 +461,11 @@ describe('email', () => {
     const archive = await addArchive()
     fake.mail.rejectDelete = true
 
-    const moved = await agent.call(
-      'mail__move_message',
-      { id: '5', destination_account: archive.id, destination_folder: 'Sent' },
-      { accounts: [archive.id] },
-    )
+    const moved = await agent.call('mail__move_message', {
+      id: '5',
+      destination_account: archive.id,
+      destination_folder: 'Sent',
+    })
 
     expect(moved.isError).toBe(true)
     expect(moved.text).toContain(
@@ -494,11 +482,11 @@ describe('email', () => {
     const archive = await addArchive()
     fake.mail.reportedSize = 20 * 1024 * 1024 + 1
 
-    const moved = await agent.call(
-      'mail__move_message',
-      { id: '5', destination_account: archive.id, destination_folder: 'Sent' },
-      { accounts: [archive.id] },
-    )
+    const moved = await agent.call('mail__move_message', {
+      id: '5',
+      destination_account: archive.id,
+      destination_folder: 'Sent',
+    })
 
     expect(moved.isError).toBe(true)
     expect(moved.text).toContain('20 MB')
@@ -513,11 +501,11 @@ describe('email', () => {
     const archive = await addArchive()
     fake.mail.reportedSize = 1
 
-    const moved = await agent.call(
-      'mail__move_message',
-      { id: '5', destination_account: archive.id, destination_folder: 'Sent' },
-      { accounts: [archive.id] },
-    )
+    const moved = await agent.call('mail__move_message', {
+      id: '5',
+      destination_account: archive.id,
+      destination_folder: 'Sent',
+    })
 
     expect(moved.isError).toBe(true)
     expect(moved.text).toContain('incomplete or oversized')
@@ -531,11 +519,11 @@ describe('email', () => {
     const archive = await addArchive()
     fake.mail.transferOverrun = true
 
-    const moved = await agent.call(
-      'mail__move_message',
-      { id: '5', destination_account: archive.id, destination_folder: 'Sent' },
-      { accounts: [archive.id] },
-    )
+    const moved = await agent.call('mail__move_message', {
+      id: '5',
+      destination_account: archive.id,
+      destination_folder: 'Sent',
+    })
 
     expect(moved.isError).toBe(true)
     expect(moved.text).toContain('source was not changed')
@@ -581,7 +569,7 @@ describe('email', () => {
 
     expect(sent.isError).toBe(false)
 
-    const listed = await test.runtime.get('/api/accounts').expect(200)
+    const listed = await test.sam.get('/api/accounts').expect(200)
 
     expect(listed.text).not.toContain(PASSWORD)
 
@@ -628,11 +616,11 @@ describe('email', () => {
     LIMITS.callMs = 300
 
     try {
-      const moved = await agent.call(
-        'mail__move_message',
-        { id: '5', destination_account: archive.id, destination_folder: 'Sent' },
-        { accounts: [archive.id] },
-      )
+      const moved = await agent.call('mail__move_message', {
+        id: '5',
+        destination_account: archive.id,
+        destination_folder: 'Sent',
+      })
 
       expect(moved.isError).toBe(true)
       expect(moved.text).toBe(
@@ -656,11 +644,11 @@ describe('email', () => {
     LIMITS.callMs = 300
 
     try {
-      const moved = await agent.call(
-        'mail__move_message',
-        { id: '5', destination_account: archive.id, destination_folder: 'Sent' },
-        { accounts: [archive.id] },
-      )
+      const moved = await agent.call('mail__move_message', {
+        id: '5',
+        destination_account: archive.id,
+        destination_folder: 'Sent',
+      })
 
       expect(moved.text).toContain('The mail operation timed out.')
 

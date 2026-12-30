@@ -29,10 +29,9 @@ if (config instanceof ConfigError) {
 
   createServer((request, response) => {
     const alive = request.url === '/healthz'
-    const message = 'The server configuration is not valid. See the server log.'
 
     response.writeHead(alive ? 200 : 503, { 'content-type': 'application/json' })
-    response.end(JSON.stringify(alive ? { status: 'ok' } : { code: 'not_ready', message }))
+    response.end(JSON.stringify(alive ? { status: 'ok' } : { code: 'not_ready', message: config.message }))
   }).listen(Number(process.env['PORT']) || 3000)
 } else {
   const app = await NestFactory.create<NestExpressApplication>(AppModule)

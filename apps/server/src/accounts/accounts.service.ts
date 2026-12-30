@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { Inject, Injectable } from '@nestjs/common'
 import { z } from 'zod'
 
+import { seal, unseal } from '../auth/tokens.js'
 import { CLOCK, type Clock } from '../common/clock.js'
 import { badRequest, conflict, notFound } from '../common/problem.js'
 import { trimmedAt } from '../common/values.js'
@@ -11,6 +12,7 @@ import {
   ACCOUNTS_PATH,
   EXPIRES_SOON_DAYS,
   MOST_NAME_TRIES,
+  SERVICES_VERSION,
   SESSION_MARGIN_MS,
   SIGN_IN_MINUTES,
 } from '../constants.js'
@@ -18,6 +20,8 @@ import { Unreachable } from '../services/http.js'
 import {
   type BrowserSignIn,
   type Credentials,
+  type Fact,
+  LoginRefused,
   type MentionSource,
   type Service,
   ServiceError,
@@ -33,23 +37,44 @@ import { ListenersService } from '../mentions/listeners.service.js'
 import { type AccountRow, AccountsRepository } from './accounts.repository.js'
 import type {
   Account,
+  AccountAction,
   AccountChange,
   AccountCheck,
   AccountStatus,
+  CheckedLogin,
   NewAccount,
   SavedApps,
+  ServiceDescriptions,
 } from './accounts.schemas.js'
+import { AccountChanges } from './account-changes.js'
 import { SealingService } from './sealing.js'
-import { seal, unseal } from './sign-in-state.js'
 
 const DAY_MS = 86_400_000
 const MINUTE_MS = 60_000
 const SIGN_IN_PURPOSE = 'service-sign-in'
 const NAME_TAKEN = 'Enter a different name. Another account already has this one.'
+const NOT_ON_ONE_LINE = /[\p{Cc}\p{Zl}\p{Zp}]+/u
 
-const pendingSignIn = z.object({ accountId: z.uuid(), until: z.number() })
+const NEEDS_LOGIN = new Set<AccountStatus>(['needs_sign_in', 'expired', 'login_refused'])
 
-export type OfferedTool = ToolDefinition & { accountId: string; accountName: string; offeredAs: string }
+const pendingSignIn = z.object({ accountId: z.uuid(), ownerId: z.uuid(), until: z.number() })
+
+export type ToolAccount = {
+  id: string
+  name: string
+  tool: string
+  service: string
+  icon: { paths: string[] }
+  state: 'connected' | 'needs_login'
+  expires_at?: number
+}
+
+export type OfferedTool = ToolDefinition & {
+  accountId: string
+  accountName: string
+  offeredAs: string
+  account: ToolAccount
+}
 
 function slug(name: string): string {
   return name
@@ -69,32 +94,33 @@ export class AccountsService {
     @Inject(SealingService) private readonly sealing: SealingService,
     @Inject(MentionsService) private readonly mentions: MentionsService,
     @Inject(ListenersService) private readonly listeners: ListenersService,
+    @Inject(AccountChanges) private readonly changes: AccountChanges,
   ) {}
 
-  async check(request: AccountCheck): Promise<{ found: unknown }> {
+  async check(ownerId: string, request: AccountCheck): Promise<CheckedLogin> {
     const service = this.serviceOf(request.kind)
-    const { found } = await this.verified(service, await this.entered(service, request))
+    const { found } = await this.verified(service, await this.entered(ownerId, service, request))
 
     return { found: found ?? null }
   }
 
-  async create(request: NewAccount): Promise<Account & { found: unknown }> {
+  async create(ownerId: string, request: NewAccount): Promise<Account & CheckedLogin> {
     const service = this.serviceOf(request.kind)
     const namedByService = !request.name && service.signIn?.nameOf !== undefined
-    const name = namedByService ? await this.freeName(service.title) : request.name
+    const name = namedByService ? await this.freeName(ownerId, service.title) : request.name
 
-    await this.checkName(name)
+    await this.checkName(ownerId, name)
     this.checkExpiry(request.tokenExpiresAt)
 
-    const credentials = await this.entered(service, request)
+    const credentials = await this.entered(ownerId, service, request)
     const { settings, found } = await this.verified(service, credentials)
     const id = randomUUID()
     const created = await this.accounts.create({
       id,
-      network: this.config.runtime.network,
+      ownerId,
       kind: service.kind,
       name,
-      toolPrefix: await this.freePrefix(name),
+      toolPrefix: await this.freePrefix(ownerId, name),
       namedByService,
       address: credentials.address,
       account: credentials.account || null,
@@ -108,23 +134,44 @@ export class AccountsService {
     }
 
     this.listeners.start(id)
+    this.changes.changed.next()
 
     return { ...this.described(created), found: found ?? null }
   }
 
-  async mentionsOf(id: string): Promise<{ source: MentionSource | undefined; credentials: Credentials }> {
-    const row = await this.found(id)
+  async mentionsOf(
+    ownerId: string,
+    id: string,
+  ): Promise<{ source: MentionSource | undefined; credentials: Credentials }> {
+    const row = await this.found(ownerId, id)
 
     return { source: this.serviceOf(row.kind).mentions, credentials: this.credentialsOf(row) }
   }
 
-  async get(id: string): Promise<Account> {
-    return this.described(await this.found(id))
+  async get(ownerId: string, id: string): Promise<Account> {
+    return this.described(await this.found(ownerId, id))
   }
 
-  async savedApps(kind: string): Promise<SavedApps> {
+  describedServices(): ServiceDescriptions {
+    return {
+      version: SERVICES_VERSION,
+      services: this.services.map((service) => ({
+        id: service.kind,
+        title: service.title,
+        icon: { paths: service.icon },
+        rows: service.rows,
+        signIn: service.signIn ? { required: needsSignIn(service) } : null,
+        reusesApps: service.signIn?.appOf !== undefined,
+        canChangeLogin: service.canChangeLogin ?? true,
+        submitLabel: service.submitLabel ?? null,
+        abilities: service.mentions ? ['mentions'] : [],
+      })),
+    }
+  }
+
+  async savedApps(ownerId: string, kind: string): Promise<SavedApps> {
     const { appOf } = this.serviceOf(kind).signIn ?? {}
-    const rows = appOf ? await this.accounts.list(this.config.runtime.network) : []
+    const rows = appOf ? await this.accounts.list(ownerId) : []
     const apps = new Map(
       rows
         .filter((row) => row.kind === kind)
@@ -139,18 +186,18 @@ export class AccountsService {
     return { callbackAddress: this.callbackAddress(kind), apps: [...apps.values()] }
   }
 
-  async list(): Promise<Account[]> {
-    const rows = await this.accounts.list(this.config.runtime.network)
+  async list(ownerId: string): Promise<Account[]> {
+    const rows = await this.accounts.list(ownerId)
 
     return rows.map((row) => this.described(row))
   }
 
-  async update(id: string, change: AccountChange): Promise<Account> {
-    const row = await this.found(id)
+  async update(ownerId: string, id: string, change: AccountChange): Promise<Account> {
+    const row = await this.found(ownerId, id)
     const service = this.serviceOf(row.kind)
 
     if (change.name !== undefined) {
-      await this.checkName(change.name, id)
+      await this.checkName(ownerId, change.name, id)
     }
 
     this.checkExpiry(change.tokenExpiresAt ?? null)
@@ -177,21 +224,25 @@ export class AccountsService {
       this.listeners.start(id)
     }
 
-    return this.described(await this.found(id))
+    this.changes.changed.next()
+
+    return this.described(await this.found(ownerId, id))
   }
 
-  async delete(id: string): Promise<void> {
-    const row = await this.found(id)
+  async delete(ownerId: string, id: string): Promise<void> {
+    const row = await this.found(ownerId, id)
 
-    await this.accounts.delete(this.config.runtime.network, id)
+    await this.accounts.delete(ownerId, id)
     this.serviceOf(row.kind).forget?.(id)
     this.listeners.stop(id)
+    this.changes.changed.next()
   }
 
-  async startSignIn(id: string): Promise<{ address: string }> {
-    const row = await this.found(id)
-    const state = seal(this.config.sealingKey, SIGN_IN_PURPOSE, {
+  async startSignIn(ownerId: string, id: string): Promise<{ address: string }> {
+    const row = await this.found(ownerId, id)
+    const state = seal(this.config.sessionSecret, SIGN_IN_PURPOSE, {
       accountId: id,
+      ownerId,
       until: this.clock.now().getTime() + SIGN_IN_MINUTES * MINUTE_MS,
     })
 
@@ -200,16 +251,20 @@ export class AccountsService {
     }
   }
 
-  async finishSignIn(kind: string, query: URLSearchParams): Promise<Account> {
+  async finishSignIn(ownerId: string, kind: string, query: URLSearchParams): Promise<Account> {
     const pending = pendingSignIn.safeParse(
-      unseal(this.config.sealingKey, SIGN_IN_PURPOSE, query.get('state') ?? ''),
+      unseal(this.config.sessionSecret, SIGN_IN_PURPOSE, query.get('state') ?? ''),
     )
 
-    if (!pending.success || pending.data.until < this.clock.now().getTime()) {
+    if (
+      !pending.success ||
+      pending.data.ownerId !== ownerId ||
+      pending.data.until < this.clock.now().getTime()
+    ) {
       throw badRequest('sign_in_expired', 'This sign-in has expired. Start it again.')
     }
 
-    const row = await this.found(pending.data.accountId)
+    const row = await this.found(ownerId, pending.data.accountId)
 
     if (row.kind !== kind) {
       throw badRequest('sign_in_expired', 'This sign-in has expired. Start it again.')
@@ -217,52 +272,83 @@ export class AccountsService {
 
     const signIn = this.signInOf(row)
     const credentials = this.credentialsOf(row)
-    const session = await this.explained('sign_in_refused', () =>
-      signIn.finish(credentials, query, this.callbackAddress(kind)),
-    )
+    let session: ServiceSession
+
+    try {
+      session = await signIn.finish(credentials, query, this.callbackAddress(kind))
+    } catch (error) {
+      if (!(error instanceof ServiceError)) {
+        throw error
+      }
+
+      await this.accounts.update(row.id, { lastError: error.message })
+      this.changes.changed.next()
+
+      return this.described(await this.found(ownerId, row.id))
+    }
 
     await this.accounts.update(row.id, {
       ...this.sealedSession(row.id, session),
       signedInAt: this.clock.now(),
       lastError: null,
+      loginRefused: false,
     })
     await this.nameAfterService(row, signIn, { ...credentials, session: session.access })
+    this.changes.changed.next()
 
-    return this.described(await this.found(row.id))
+    return this.described(await this.found(ownerId, row.id))
   }
 
-  async signOut(id: string): Promise<void> {
-    const row = await this.found(id)
+  async signOut(ownerId: string, id: string): Promise<void> {
+    const row = await this.found(ownerId, id)
 
     this.signInOf(row)
     await this.accounts.update(row.id, { session: null, refreshToken: null, sessionExpiresAt: null })
+    this.changes.changed.next()
   }
 
-  async tools(): Promise<OfferedTool[]> {
-    const rows = await this.accounts.list(this.config.runtime.network)
+  async tools(ownerId: string): Promise<OfferedTool[]> {
+    const rows = await this.accounts.list(ownerId)
 
     return rows
       .filter((row) => row.enabled)
-      .flatMap((row) =>
-        this.serviceOf(row.kind).tools.map((tool) => ({
+      .flatMap((row) => {
+        const service = this.serviceOf(row.kind)
+        const status = this.statusOf(row, service)
+        const state = NEEDS_LOGIN.has(status) ? 'needs_login' : 'connected'
+
+        return service.tools.map((tool) => ({
           ...tool,
           accountId: row.id,
           accountName: row.name,
           offeredAs: `${row.toolPrefix}__${tool.name}`,
-        })),
-      )
+          account: {
+            id: row.id,
+            name: row.name,
+            tool: tool.name,
+            service: service.title,
+            icon: { paths: service.icon },
+            state,
+            ...(row.tokenExpiresAt && { expires_at: row.tokenExpiresAt.getTime() }),
+          },
+        }))
+      })
   }
 
   async call(
+    ownerId: string,
     tool: OfferedTool,
     args: unknown,
-    { saves, accounts }: { saves: boolean; accounts: string[] },
+    { saves }: { saves: boolean },
   ): Promise<ToolOutput> {
-    const row = await this.found(tool.accountId)
+    const row = await this.found(ownerId, tool.accountId)
     const { otherAccounts } = tool
+    const allowed = new Set(
+      (await this.accounts.list(ownerId)).filter((each) => each.enabled).map((each) => each.id),
+    )
     const isRefused = otherAccounts?.arguments
       .map((name) => trimmedAt(args, name)?.toLowerCase())
-      .some((id) => id !== undefined && id !== row.id && !accounts.includes(id))
+      .some((id) => id !== undefined && id !== row.id && !allowed.has(id))
 
     if (otherAccounts && isRefused) {
       throw new ServiceError(otherAccounts.refusal)
@@ -271,11 +357,16 @@ export class AccountsService {
     try {
       const output = await this.run(row, tool.name, args, saves)
       await this.accounts.update(row.id, { lastUsedAt: this.clock.now(), lastError: null })
+      await this.changes.setLoginRefused(row, false)
 
       return output
     } catch (error) {
       if (error instanceof ServiceError) {
         await this.accounts.update(row.id, { lastUsedAt: this.clock.now(), lastError: error.message })
+      }
+
+      if (error instanceof LoginRefused) {
+        await this.changes.setLoginRefused(row, true)
       }
 
       throw error
@@ -290,7 +381,7 @@ export class AccountsService {
           accountId: row.id,
           credentials,
           saves,
-          siblings: () => this.siblings(row.kind),
+          siblings: () => this.siblings(row.ownerId, row.kind),
         },
         tool,
         args,
@@ -326,6 +417,7 @@ export class AccountsService {
   }
 
   private async renewed(accountId: string, signIn: BrowserSignIn, used: string | null): Promise<string> {
+    let hasEnded = false
     const session = await this.accounts.withLocked(accountId, async (row, accounts) => {
       if (!row) {
         return undefined
@@ -346,8 +438,14 @@ export class AccountsService {
           : { session: null, refreshToken: null, sessionExpiresAt: null },
       )
 
+      hasEnded = !fresh && row.session !== null
+
       return fresh ? fresh.access : undefined
     })
+
+    if (hasEnded) {
+      this.changes.changed.next()
+    }
 
     if (!session) {
       throw new ServiceError(signIn.required)
@@ -381,8 +479,8 @@ export class AccountsService {
     }
   }
 
-  private async siblings(kind: string) {
-    const rows = await this.accounts.list(this.config.runtime.network)
+  private async siblings(ownerId: string, kind: string) {
+    const rows = await this.accounts.list(ownerId)
 
     return rows
       .filter((row) => row.kind === kind && row.enabled)
@@ -394,25 +492,26 @@ export class AccountsService {
     signIn: BrowserSignIn,
     credentials: Credentials,
   ): Promise<void> {
-    const account = await signIn.nameOf?.(credentials).catch(() => undefined)
+    const found = await signIn.nameOf?.(credentials).catch(() => undefined)
+    const account = found?.split(NOT_ON_ONE_LINE).join(' ').trim()
 
     if (!account) {
       return
     }
 
-    const name = row.namedByService ? await this.freeName(account, row.id) : row.name
+    const name = row.namedByService ? await this.freeName(row.ownerId, account, row.id) : row.name
 
     await this.accounts.update(row.id, {
       account,
       name,
       namedByService: false,
-      toolPrefix: row.namedByService ? await this.freePrefix(name, row.id) : row.toolPrefix,
+      toolPrefix: row.namedByService ? await this.freePrefix(row.ownerId, name, row.id) : row.toolPrefix,
     })
   }
 
-  private async entered(service: Service, request: AccountCheck): Promise<Credentials> {
+  private async entered(ownerId: string, service: Service, request: AccountCheck): Promise<Credentials> {
     if (request.sameAppAs) {
-      const app = await this.found(request.sameAppAs)
+      const app = await this.found(ownerId, request.sameAppAs)
 
       if (app.kind !== service.kind || !service.signIn?.refresh) {
         throw badRequest(
@@ -454,7 +553,7 @@ export class AccountsService {
     const kept = Object.fromEntries(
       service.secretSettings.map((name) => [name, current.settings[name]]).filter(([, value]) => value),
     )
-    const credentials = await this.entered(service, {
+    const credentials = await this.entered(row.ownerId, service, {
       kind: row.kind,
       address: change.address ?? current.address,
       account: change.account ?? identifier ?? current.account,
@@ -474,6 +573,7 @@ export class AccountsService {
       settings: this.sealedSettings(row.id, { ...credentials.settings, ...settings }),
       secret: this.sealing.seal({ accountId: row.id, field: 'secret' }, credentials.secret),
       lastError: null,
+      loginRefused: false,
     }
   }
 
@@ -519,20 +619,24 @@ export class AccountsService {
     }
   }
 
-  private async checkName(name: string, except?: string): Promise<void> {
+  private async checkName(ownerId: string, name: string, except?: string): Promise<void> {
+    if (NOT_ON_ONE_LINE.test(name)) {
+      throw wrongField('name_invalid', 'name', 'Enter the name on one line, without control characters.')
+    }
+
     if (!slug(name)) {
       throw wrongField('name_required', 'name', 'Enter a name for this account, using letters or numbers.')
     }
 
-    const rows = await this.accounts.list(this.config.runtime.network)
+    const rows = await this.accounts.list(ownerId)
 
     if (slug(name) === 'mycelium' || rows.some((row) => row.id !== except && slug(row.name) === slug(name))) {
       throw nameTaken()
     }
   }
 
-  private async freeName(base: string, except?: string): Promise<string> {
-    const rows = await this.accounts.list(this.config.runtime.network)
+  private async freeName(ownerId: string, base: string, except?: string): Promise<string> {
+    const rows = await this.accounts.list(ownerId)
     const taken = new Set(rows.filter((row) => row.id !== except).map((row) => slug(row.name)))
 
     return firstFree(
@@ -541,8 +645,8 @@ export class AccountsService {
     )
   }
 
-  private async freePrefix(name: string, except?: string): Promise<string> {
-    const rows = await this.accounts.list(this.config.runtime.network)
+  private async freePrefix(ownerId: string, name: string, except?: string): Promise<string> {
+    const rows = await this.accounts.list(ownerId)
     const taken = new Set(rows.filter((row) => row.id !== except).map((row) => row.toolPrefix))
 
     return firstFree(
@@ -557,8 +661,8 @@ export class AccountsService {
     }
   }
 
-  private async found(id: string): Promise<AccountRow> {
-    const row = await this.accounts.find(this.config.runtime.network, id)
+  private async found(ownerId: string, id: string): Promise<AccountRow> {
+    const row = await this.accounts.find(ownerId, id)
 
     if (!row) {
       throw notFound('That account')
@@ -616,12 +720,16 @@ export class AccountsService {
       return 'off'
     }
 
-    if (service.signIn?.refresh && !row.session) {
+    if (needsSignIn(service) && !row.session) {
       return 'needs_sign_in'
     }
 
     if (expiresAt <= now) {
       return 'expired'
+    }
+
+    if (row.loginRefused) {
+      return 'login_refused'
     }
 
     return expiresAt - now < EXPIRES_SOON_DAYS * DAY_MS ? 'expires_soon' : 'connected'
@@ -635,6 +743,9 @@ export class AccountsService {
     const isNamed = row.session !== null && nameOf !== undefined && row.account !== appOf?.(credentials)
     const isSecret = ([name]: [string, unknown]) => service.secretSettings.includes(name)
 
+    const status = this.statusOf(row, service)
+    const signedInAs = row.botName ?? (isNamed ? row.account : null)
+
     return {
       id: row.id,
       kind: row.kind,
@@ -646,10 +757,12 @@ export class AccountsService {
       secretSettings: Object.entries(settings)
         .filter(isSecret)
         .map(([name]) => name),
-      status: this.statusOf(row, service),
+      status,
+      facts: factsOf(service, row, signedInAs),
+      action: actionOf(service, status, row.session !== null),
       enabled: row.enabled,
       signedIn: row.session !== null,
-      signedInAs: row.botName ?? (isNamed ? row.account : null),
+      signedInAs,
       signedInAt: row.signedInAt,
       tokenExpiresAt: row.tokenExpiresAt,
       createdAt: row.createdAt,
@@ -659,6 +772,40 @@ export class AccountsService {
       tools: service.tools.map(({ name, description, effect }) => ({ name, description, effect })),
     }
   }
+}
+
+function needsSignIn(service: Service): boolean {
+  return service.signIn?.refresh !== undefined
+}
+
+function factsOf(service: Service, row: AccountRow, signedInAs: string | null): Fact[] {
+  const { signedInAsLabel, stateLabel } = service.signIn ?? {}
+  const hasAddress = service.rows.flat().some(({ key }) => key === 'address')
+  const address = row.address.replace(/^https:\/\//, '').replace(/\/+$/, '')
+  const facts = [
+    { label: hasAddress ? 'Address' : undefined, value: address },
+    { label: service.accountLabel, value: row.account },
+    { label: signedInAsLabel, value: signedInAs },
+    { label: stateLabel, value: row.session === null ? 'Needs sign-in' : 'Signed in' },
+  ]
+
+  return facts.flatMap(({ label, value }) => (label && value ? [{ label, value }] : []))
+}
+
+function actionOf(service: Service, status: AccountStatus, isSignedIn: boolean): AccountAction {
+  if (status === 'off') {
+    return null
+  }
+
+  if (status === 'login_refused') {
+    return 'replace_login'
+  }
+
+  if (service.signIn) {
+    return isSignedIn && status !== 'needs_sign_in' ? null : 'sign_in'
+  }
+
+  return status === 'connected' ? null : 'replace_login'
 }
 
 function nameTaken() {

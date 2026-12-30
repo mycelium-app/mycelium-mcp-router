@@ -209,7 +209,7 @@ beforeEach(async () => {
     })
   })
   agent = await connectAgent(test)
-  await test.runtime
+  await test.sam
     .post('/api/accounts', {
       kind: 'zulip',
       name: 'Zulip',
@@ -261,7 +261,7 @@ describe('zulip', () => {
     expect(standIn.seen[0]).toMatchObject({ method: 'GET', path: '/api/v1/users/me' })
     expect(standIn.seen[0]?.headers.authorization).toBe(basicAuth(ACCOUNT, API_KEY))
 
-    const refused = await test.runtime
+    const refused = await test.sam
       .post('/api/accounts', {
         kind: 'zulip',
         name: 'Other',
@@ -284,7 +284,7 @@ describe('zulip', () => {
     })
     expect(refused.text).not.toContain('invented-wrong-key')
 
-    const unreachable = await test.runtime
+    const unreachable = await test.sam
       .post('/api/accounts', {
         kind: 'zulip',
         name: 'Unreachable',

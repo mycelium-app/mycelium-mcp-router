@@ -4,10 +4,11 @@ import request from 'supertest'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { Unreachable } from '../services/http.js'
+import { accountField, addressField, field, nameField, secretField } from '../services/form.js'
 import { type Service, ServiceError, SessionRefused } from '../services/service.js'
 import { connectAgent, type TestAgent } from '../testing/agent.js'
-import { signAccountsCall, signCall, TOKEN } from '../testing/signing.js'
-import { createTestApp, ORIGIN, type TestApp } from '../testing/test-app.js'
+import { createTestApp, type TestApp } from '../testing/test-app.js'
+import { AccountChanges } from './account-changes.js'
 
 const LOGINS = ['invented-secret', 'invented-password', 'invented-access', 'invented-refresh']
 const logged: string[] = []
@@ -20,9 +21,28 @@ let refreshes = 0
 let valid = 'invented-access-1'
 let refreshAnswer: 'works' | 'refused' | 'unreachable' = 'works'
 
+const FOUND = { facts: [{ label: 'Berths', value: '3' }], items: [], berths: 3 }
+
 const harbour: Service = {
   kind: 'harbour',
   title: 'Harbour',
+  icon: ['M4 12h16', 'M12 4v16'],
+  rows: [
+    [nameField()],
+    [addressField()],
+    [
+      accountField('Harbour master', 'Enter the harbour master'),
+      secretField('Password', 'Enter the password'),
+    ],
+    [
+      field({
+        key: 'berth',
+        label: 'Berth',
+        help: [{ text: 'Find it here', link: 'https://example.com/berths' }],
+      }),
+    ],
+  ],
+  accountLabel: 'Harbour master',
   needsAddress: true,
   accountPrompt: 'Enter your harbour username.',
   secretPrompt: 'Enter your harbour password.',
@@ -51,7 +71,7 @@ const harbour: Service = {
       throw new ServiceError('Harbour did not accept this password.')
     }
 
-    return { settings: { found: 'quay' }, found: { berths: 3 } }
+    return { settings: { found: 'quay' }, found: FOUND }
   },
   async call({ credentials }, tool, args) {
     if (tool === 'sink') {
@@ -68,6 +88,8 @@ const ferry: Service = {
   ...harbour,
   kind: 'ferry',
   title: 'Ferry',
+  submitLabel: 'Continue to the ferry',
+  canChangeLogin: false,
   async verify(credentials) {
     checkedAs = credentials.account
 
@@ -75,6 +97,8 @@ const ferry: Service = {
   },
   signIn: {
     required: 'Sign in to Ferry.',
+    signedInAsLabel: 'Company',
+    stateLabel: 'Sailing',
     address: (_, callback, state) => `https://ferry.example.com/authorise?back=${callback}&state=${state}`,
     async finish(_, query) {
       if (query.get('code') !== 'good') {
@@ -137,21 +161,21 @@ const login = {
 }
 
 async function signedInFerry(): Promise<string> {
-  const created = await test.runtime.post('/api/accounts', { ...login, kind: 'ferry', name: '' }).expect(201)
-  const started = await test.runtime.post(`/api/accounts/${created.body.id}/sign-in`).expect(200)
+  const created = await test.sam.post('/api/accounts', { ...login, kind: 'ferry', name: '' }).expect(201)
+  const started = await test.sam.post(`/api/accounts/${created.body.id}/sign-in`).expect(200)
   const state = new URL(started.body.address).searchParams.get('state') ?? ''
 
-  await test.runtime
+  await test.sam
     .get(`/api/accounts/callback/ferry?code=good&state=${encodeURIComponent(state)}`)
-    .expect(200)
-    .expect(/is signed in/)
+    .expect(302)
+    .expect('location', `/accounts/${created.body.id}`)
 
   return created.body.id
 }
 
 describe('connecting an account', () => {
   it('offers its tools under its own name, marked by what they do', async () => {
-    await test.runtime.post('/api/accounts', login).expect(201)
+    await test.sam.post('/api/accounts', login).expect(201)
 
     const { tools } = await agent.client.listTools()
 
@@ -167,17 +191,17 @@ describe('connecting an account', () => {
   })
 
   it('shows what the service holds once it is connected', async () => {
-    const { body } = await test.runtime.post('/api/accounts', login).expect(201)
+    const { body } = await test.sam.post('/api/accounts', login).expect(201)
 
-    expect(body).toMatchObject({ status: 'connected', found: { berths: 3 }, lastUsedAt: null })
+    expect(body).toMatchObject({ status: 'connected', found: FOUND, lastUsedAt: null })
   })
 
   it('replaces a login without changing the account', async () => {
-    const { body } = await test.runtime.post('/api/accounts', login).expect(201)
+    const { body } = await test.sam.post('/api/accounts', login).expect(201)
     const path = `/api/accounts/${body.id}`
 
-    await test.runtime.patch(path, { secret: 'wrong' }).expect(400)
-    const replaced = await test.runtime.patch(path, { secret: 'invented-secret-2' }).expect(200)
+    await test.sam.patch(path, { secret: 'wrong' }).expect(400)
+    const replaced = await test.sam.patch(path, { secret: 'invented-secret-2' }).expect(200)
 
     expect(replaced.body).toMatchObject({ id: body.id, toolPrefix: body.toolPrefix, status: 'connected' })
   })
@@ -185,8 +209,8 @@ describe('connecting an account', () => {
   it('shows what a check found without saving anything', async () => {
     const { name: _, ...entered } = login
 
-    await test.runtime.post('/api/accounts/check', entered).expect(200, { found: { berths: 3 } })
-    await test.runtime.get('/api/accounts').expect(200, [])
+    await test.sam.post('/api/accounts/check', entered).expect(200, { found: FOUND })
+    await test.sam.get('/api/accounts').expect(200, [])
   })
 
   it.each([
@@ -203,6 +227,8 @@ describe('connecting an account', () => {
       'url_invalid',
       'address',
     ],
+    ['a name on two lines', { name: 'Home\nharbour' }, 'name_invalid', 'name'],
+    ['a control character in the name', { name: 'Home\u0007harbour' }, 'name_invalid', 'name'],
     ['a name without letters', { name: '--' }, 'name_required', 'name'],
     [
       'an expiry date in the past',
@@ -211,47 +237,47 @@ describe('connecting an account', () => {
       'tokenExpiresAt',
     ],
   ])('refuses %s and names the field', async (_, change, code, field) => {
-    const { body } = await test.runtime.post('/api/accounts', { ...login, ...change }).expect(400)
+    const { body } = await test.sam.post('/api/accounts', { ...login, ...change }).expect(400)
 
     expect(body).toMatchObject({ code, errors: [{ field, message: body.message }] })
   })
 
   it('refuses a service it does not offer', async () => {
-    await test.runtime.post('/api/accounts', { ...login, kind: 'airport' }).expect(400)
+    await test.sam.post('/api/accounts', { ...login, kind: 'airport' }).expect(400)
   })
 
   it('keeps names apart, so two accounts never share a tool name', async () => {
-    await test.runtime.post('/api/accounts', login).expect(201)
+    await test.sam.post('/api/accounts', login).expect(201)
 
-    await test.runtime.post('/api/accounts', { ...login, name: 'home-harbour' }).expect(409)
+    await test.sam.post('/api/accounts', { ...login, name: 'home-harbour' }).expect(409)
   })
 
   it('keeps the tool names when an account is renamed', async () => {
-    const { body } = await test.runtime.post('/api/accounts', login).expect(201)
+    const { body } = await test.sam.post('/api/accounts', login).expect(201)
 
-    const renamed = await test.runtime.patch(`/api/accounts/${body.id}`, { name: 'Old harbour' }).expect(200)
+    const renamed = await test.sam.patch(`/api/accounts/${body.id}`, { name: 'Old harbour' }).expect(200)
 
     expect(renamed.body).toMatchObject({ name: 'Old harbour', toolPrefix: 'home_harbour' })
   })
 
   it('asks for the login again before sending it to a new address', async () => {
-    const { body } = await test.runtime.post('/api/accounts', login).expect(201)
+    const { body } = await test.sam.post('/api/accounts', login).expect(201)
     const address = 'https://elsewhere.example.org'
 
-    await test.runtime.patch(`/api/accounts/${body.id}`, { address }).expect(400)
-    await test.runtime.patch(`/api/accounts/${body.id}`, { address, secret: 'invented-secret-2' }).expect(200)
+    await test.sam.patch(`/api/accounts/${body.id}`, { address }).expect(400)
+    await test.sam.patch(`/api/accounts/${body.id}`, { address, secret: 'invented-secret-2' }).expect(200)
   })
 
   it('hides the tools of an account that is turned off', async () => {
-    const { body } = await test.runtime.post('/api/accounts', login).expect(201)
-    await test.runtime.patch(`/api/accounts/${body.id}`, { enabled: false }).expect(200)
+    const { body } = await test.sam.post('/api/accounts', login).expect(201)
+    await test.sam.patch(`/api/accounts/${body.id}`, { enabled: false }).expect(200)
 
     expect((await agent.client.listTools()).tools).toEqual([])
     expect(await agent.call('home_harbour__read')).toMatchObject({ isError: true })
   })
 
   it('says when a token is about to expire and when it has', async () => {
-    const created = await test.runtime
+    const created = await test.sam
       .post('/api/accounts', { ...login, tokenExpiresAt: '2027-01-10T12:00:00Z' })
       .expect(201)
 
@@ -259,45 +285,97 @@ describe('connecting an account', () => {
   })
 })
 
+describe('the services on offer', () => {
+  it('are described in order, with everything a form needs', async () => {
+    const { body } = await test.sam.get('/api/accounts/services').expect(200)
+
+    expect(body.version).toBe(1)
+    expect(body.services).toEqual([
+      {
+        id: 'harbour',
+        title: 'Harbour',
+        icon: { paths: ['M4 12h16', 'M12 4v16'] },
+        rows: harbour.rows,
+        signIn: null,
+        reusesApps: false,
+        canChangeLogin: true,
+        submitLabel: null,
+        abilities: [],
+      },
+      expect.objectContaining({
+        id: 'ferry',
+        signIn: { required: true },
+        reusesApps: true,
+        canChangeLogin: false,
+        submitLabel: 'Continue to the ferry',
+      }),
+    ])
+  })
+
+  it('are described only to a person who is signed in', async () => {
+    await request(test.app.getHttpServer()).get('/api/accounts/services').expect(401, {
+      code: 'sign_in_required',
+      message: 'Sign in to continue.',
+    })
+  })
+})
+
+describe('the page of an account', () => {
+  it('shows where the account is, and asks for a new login once the token expires', async () => {
+    const created = await test.sam.post('/api/accounts', login).expect(201)
+    const path = `/api/accounts/${created.body.id}`
+
+    expect(created.body).toMatchObject({
+      action: null,
+      facts: [
+        { label: 'Address', value: 'harbour.example.com' },
+        { label: 'Harbour master', value: 'sam' },
+      ],
+    })
+
+    const soon = new Date(test.clock.now().getTime() + 60_000).toISOString()
+
+    await test.sam.patch(path, { tokenExpiresAt: soon }).expect(200)
+    test.clock.advance(60)
+
+    const expired = await test.sam.get(path).expect(200)
+    const off = await test.sam.patch(path, { enabled: false }).expect(200)
+
+    expect(expired.body).toMatchObject({ status: 'expired', action: 'replace_login' })
+    expect(off.body).toMatchObject({ status: 'off', action: null })
+  })
+
+  it('asks for the sign-in until it is done, then shows who signed in', async () => {
+    const created = await test.sam
+      .post('/api/accounts', { ...login, kind: 'ferry', name: 'Island ferry' })
+      .expect(201)
+
+    expect(created.body.action).toBe('sign_in')
+    expect(created.body.facts).toContainEqual({ label: 'Sailing', value: 'Needs sign-in' })
+
+    const id = await signedInFerry()
+    const { body } = await test.sam.get(`/api/accounts/${id}`).expect(200)
+
+    expect(body.action).toBeNull()
+    expect(body.facts).toContainEqual({ label: 'Company', value: 'Orion Boats' })
+    expect(body.facts).toContainEqual({ label: 'Sailing', value: 'Signed in' })
+  })
+})
+
 describe('a call', () => {
   const tool = 'home_harbour__read'
   const args = { berth: 4 }
 
-  beforeEach(() => test.runtime.post('/api/accounts', login).expect(201))
-
-  const callWith = (signature: string | undefined) =>
-    agent.client.callTool({
-      name: tool,
-      arguments: args,
-      _meta: signature ? { 'mycelium/call': signature } : {},
-    })
+  beforeEach(() => test.sam.post('/api/accounts', login).expect(201))
 
   it('runs with the account it names', async () => {
     expect((await agent.call(tool, args)).json).toEqual({ tool: 'read', args, berth: 4 })
   })
 
-  it('is refused without a signature, and when a signature is used twice', async () => {
-    const signature = signCall({ tool, args, now: test.clock.now() })
-
-    expect(await callWith(undefined)).toMatchObject({ isError: true })
-    expect((await callWith(signature)).isError).not.toBe(true)
-    expect(await callWith(signature)).toMatchObject({
+  it('is refused for a tool that no account offers', async () => {
+    expect(await agent.call('home_harbour__sail', args)).toMatchObject({
       isError: true,
-      content: [{ text: expect.stringContaining('already used') }],
-    })
-  })
-
-  it.each([
-    ['another tool', { tool: 'home_harbour__moor', args }],
-    ['other arguments', { tool, args: { berth: 5 } }],
-    ['another service', { tool, args, audience: 'https://other.example/mcp' }],
-    ['another network', { tool, args, network: 'atlas' }],
-  ])('is refused when it was signed for %s', async (_, signed) => {
-    const signature = signCall({ ...signed, now: test.clock.now() })
-
-    expect(await callWith(signature)).toMatchObject({
-      isError: true,
-      content: [{ text: expect.stringContaining('did not sign') }],
+      text: 'There is no tool called home_harbour__sail.',
     })
   })
 })
@@ -305,7 +383,7 @@ describe('a call', () => {
 describe('a tool that uses a second account', () => {
   const refused = { isError: true, text: 'Mooring in another harbour is not possible yet.' }
   const connect = async (name: string) => {
-    const { body } = await test.runtime.post('/api/accounts', { ...login, name }).expect(201)
+    const { body } = await test.sam.post('/api/accounts', { ...login, name }).expect(201)
 
     return body.id as string
   }
@@ -319,14 +397,16 @@ describe('a tool that uses a second account', () => {
     expect(named).toMatchObject({ home__moor: ['other_harbour'], home__read: undefined })
   })
 
-  it('runs only when the signed call names that account', async () => {
-    const home = await connect('Home')
+  it('runs only when the other account is one of the same person, and turned on', async () => {
+    await connect('Home')
     const other = await connect('Other')
     const args = { other_harbour: other }
 
+    expect(await agent.call('home__moor', args)).toMatchObject({ isError: false })
+
+    await test.sam.patch(`/api/accounts/${other}`, { enabled: false }).expect(200)
+
     expect(await agent.call('home__moor', args)).toMatchObject(refused)
-    expect(await agent.call('home__moor', args, { accounts: [home] })).toMatchObject(refused)
-    expect(await agent.call('home__moor', args, { accounts: [other] })).toMatchObject({ isError: false })
   })
 
   it('needs no such claim for its own account', async () => {
@@ -339,80 +419,57 @@ describe('a tool that uses a second account', () => {
 
 describe('managing accounts', () => {
   const path = '/api/accounts'
-  const send = (signature: string | undefined) => {
-    const call = request(test.server).get(path).set('Authorization', `Bearer ${TOKEN}`)
-
-    return signature ? call.set('Mycelium-Call', signature) : call
-  }
-  const listing = () => ({ tool: `GET ${path}`, args: {}, now: test.clock.now() })
-
-  it('needs a call signed for accounts, used once', async () => {
-    const signature = signAccountsCall(listing())
-
-    await send(undefined).expect(403)
-    await send(signature).expect(200)
-    await send(signature).expect(403)
-    await request(test.server).get(path).set('Mycelium-Call', signAccountsCall(listing())).expect(401)
-  })
 
   it.each([
-    ['a chat', () => signCall(listing())],
-    ['a chat, at the accounts address', () => signCall({ ...listing(), audience: `${ORIGIN}${path}` })],
-    ['another request', () => signAccountsCall({ ...listing(), tool: `DELETE ${path}` })],
-    ['another body', () => signAccountsCall({ ...listing(), args: { enabled: false } })],
-    ['longer than a minute', () => signAccountsCall({ ...listing(), seconds: 61 })],
-  ])('refuses a call signed for %s', async (_, sign) => {
-    const { body } = await send(sign()).expect(403)
+    ['get', path],
+    ['get', `${path}/services`],
+    ['get', `${path}/apps/ferry`],
+    ['post', path],
+    ['post', `${path}/check`],
+    ['get', `${path}/8f9a1c1e-6f0a-4a53-9d5e-0a4f7f3b2c11`],
+    ['patch', `${path}/8f9a1c1e-6f0a-4a53-9d5e-0a4f7f3b2c11`],
+    ['delete', `${path}/8f9a1c1e-6f0a-4a53-9d5e-0a4f7f3b2c11`],
+    ['post', `${path}/8f9a1c1e-6f0a-4a53-9d5e-0a4f7f3b2c11/sign-in`],
+    ['delete', `${path}/8f9a1c1e-6f0a-4a53-9d5e-0a4f7f3b2c11/sign-in`],
+  ])('is refused on %s %s without a sign-in', async (method, address) => {
+    const verb = method as 'get' | 'post' | 'patch' | 'delete'
 
-    expect(body.code).toBe('call_not_signed')
+    await request(test.server)[verb](address).expect(401)
   })
 
-  it.each([
-    ['POST', path],
-    ['POST', `${path}/check`],
-    ['GET', `${path}/apps/ferry`],
-    ['GET', `${path}/8f9a1c1e-6f0a-4a53-9d5e-0a4f7f3b2c11`],
-    ['PATCH', `${path}/8f9a1c1e-6f0a-4a53-9d5e-0a4f7f3b2c11`],
-    ['DELETE', `${path}/8f9a1c1e-6f0a-4a53-9d5e-0a4f7f3b2c11`],
-    ['POST', `${path}/8f9a1c1e-6f0a-4a53-9d5e-0a4f7f3b2c11/sign-in`],
-    ['DELETE', `${path}/8f9a1c1e-6f0a-4a53-9d5e-0a4f7f3b2c11/sign-in`],
-  ])('refuses a call signed for a chat on %s %s', async (method, address) => {
-    const signature = signCall({ tool: `${method} ${address}`, args: {}, now: test.clock.now() })
-    const verb = method.toLowerCase() as 'get' | 'post' | 'patch' | 'delete'
-
-    await request(test.server)
-      [verb](address)
-      .set('Authorization', `Bearer ${TOKEN}`)
-      .set('Mycelium-Call', signature)
+  it('is refused from another site', async () => {
+    const { body } = await request(test.server)
+      .post(path)
+      .set('Cookie', test.sam.cookie)
+      .set('Origin', 'https://elsewhere.example')
+      .send(login)
       .expect(403)
+
+    expect(body).toMatchObject({
+      code: 'other_site',
+      message: "Make this change from the router's own page.",
+    })
   })
 
-  it('cannot be done with a tool, nor can its calls run one', async () => {
-    await test.runtime.post(path, login).expect(201)
-    const tool = 'home_harbour__read'
+  it('is never opened by a tool of a connected app', async () => {
+    await test.sam.post(path, login).expect(201)
+
     const { tools } = await agent.client.listTools()
-    const run = (signature: string) =>
-      agent.client.callTool({ name: tool, arguments: {}, _meta: { 'mycelium/call': signature } })
 
     expect(tools.map(({ name }) => name).every((name) => name.startsWith('home_harbour__'))).toBe(true)
-
-    for (const audience of [`${ORIGIN}/mcp`, `${ORIGIN}${path}`]) {
-      const signature = signAccountsCall({ tool, args: {}, audience, now: test.clock.now() })
-
-      expect(await run(signature)).toMatchObject({ isError: true })
-    }
+    expect(await agent.call('home_harbour__read')).toMatchObject({ isError: false })
   })
 })
 
 describe('a browser sign-in', () => {
   it('can be followed from the form that started it', async () => {
-    const { body } = await test.runtime.post('/api/accounts', { ...login, kind: 'ferry' }).expect(201)
-    const before = await test.runtime.get(`/api/accounts/${body.id}`).expect(200)
+    const { body } = await test.sam.post('/api/accounts', { ...login, kind: 'ferry' }).expect(201)
+    const before = await test.sam.get(`/api/accounts/${body.id}`).expect(200)
 
     expect(before.body).toMatchObject({ status: 'needs_sign_in', signedIn: false, signedInAt: null })
 
     const id = await signedInFerry()
-    const after = await test.runtime.get(`/api/accounts/${id}`).expect(200)
+    const after = await test.sam.get(`/api/accounts/${id}`).expect(200)
 
     expect(after.body).toMatchObject({
       status: 'connected',
@@ -422,11 +479,11 @@ describe('a browser sign-in', () => {
   })
 
   it('offers each saved app once for a second account, without its secret', async () => {
-    const first = await test.runtime.post('/api/accounts', { ...login, kind: 'ferry' }).expect(201)
+    const first = await test.sam.post('/api/accounts', { ...login, kind: 'ferry' }).expect(201)
     const reused = { kind: 'ferry', name: 'Second ferry', sameAppAs: first.body.id }
-    await test.runtime.post('/api/accounts', reused).expect(201)
+    await test.sam.post('/api/accounts', reused).expect(201)
 
-    const { body, text } = await test.runtime.get('/api/accounts/apps/ferry').expect(200)
+    const { body, text } = await test.sam.get('/api/accounts/apps/ferry').expect(200)
 
     expect(body).toMatchObject({
       callbackAddress: 'http://router.test/api/accounts/callback/ferry',
@@ -438,7 +495,7 @@ describe('a browser sign-in', () => {
 
   it('checks a new secret with the app identifier and keeps the company name', async () => {
     const id = await signedInFerry()
-    const { body } = await test.runtime
+    const { body } = await test.sam
       .patch(`/api/accounts/${id}`, { secret: 'invented-new-secret' })
       .expect(200)
 
@@ -446,23 +503,27 @@ describe('a browser sign-in', () => {
     expect(body.account).toBe('Orion Boats')
   })
 
-  it('finishes in a browser that is not signed in to the router', async () => {
-    const { body } = await test.runtime.post('/api/accounts', { ...login, kind: 'ferry' }).expect(201)
-    const started = await test.runtime.post(`/api/accounts/${body.id}/sign-in`).expect(200)
+  it('answers the closing page when the browser is not signed in to the router', async () => {
+    const { body } = await test.sam.post('/api/accounts', { ...login, kind: 'ferry' }).expect(201)
+    const started = await test.sam.post(`/api/accounts/${body.id}/sign-in`).expect(200)
     const query = new URL(started.body.address).searchParams
     const state = encodeURIComponent(query.get('state') ?? '')
 
-    await request(test.server)
+    await test.sam
       .get(`/api/accounts/callback/ferry?code=good&state=${state}x`)
       .expect(400)
       .expect(/expired/)
-    await request(test.server).get(`/api/accounts/callback/ferry?code=good&state=${state}`).expect(200)
+    await request(test.server)
+      .get(`/api/accounts/callback/ferry?code=good&state=${state}`)
+      .expect(401)
+      .expect(/Sign in to continue/)
+    await test.sam.get(`/api/accounts/callback/ferry?code=good&state=${state}`).expect(302)
   })
 
   it('names the account after the company and lets its tools run', async () => {
     await signedInFerry()
 
-    const { body } = await test.runtime.get('/api/accounts').expect(200)
+    const { body } = await test.sam.get('/api/accounts').expect(200)
 
     expect(body).toMatchObject([
       { name: 'Orion Boats', toolPrefix: 'orion_boats', status: 'connected', signedIn: true },
@@ -471,7 +532,7 @@ describe('a browser sign-in', () => {
   })
 
   it('asks for the sign-in before it is done and after signing out', async () => {
-    const { body } = await test.runtime
+    const { body } = await test.sam
       .post('/api/accounts', { ...login, kind: 'ferry', name: 'Ferry' })
       .expect(201)
 
@@ -479,19 +540,19 @@ describe('a browser sign-in', () => {
     expect(await agent.call('ferry__read')).toMatchObject({ isError: true, text: 'Sign in to Ferry.' })
 
     const id = await signedInFerry()
-    await test.runtime.delete(`/api/accounts/${id}/sign-in`).expect(204)
+    await test.sam.delete(`/api/accounts/${id}/sign-in`).expect(204)
 
     expect(await agent.call('orion_boats__read')).toMatchObject({ text: 'Sign in to Ferry.' })
   })
 
   it('is refused when it took too long', async () => {
-    const { body } = await test.runtime.post('/api/accounts', { ...login, kind: 'ferry' }).expect(201)
-    const started = await test.runtime.post(`/api/accounts/${body.id}/sign-in`).expect(200)
+    const { body } = await test.sam.post('/api/accounts', { ...login, kind: 'ferry' }).expect(201)
+    const started = await test.sam.post(`/api/accounts/${body.id}/sign-in`).expect(200)
     const state = new URL(started.body.address).searchParams.get('state') ?? ''
     const path = `/api/accounts/callback/ferry?code=good&state=${encodeURIComponent(state)}`
 
     test.clock.advance(11 * 60)
-    await test.runtime.get(path).expect(400)
+    await test.sam.get(path).expect(400)
   })
 
   it('refreshes once when several calls find the session expired', async () => {
@@ -507,8 +568,11 @@ describe('a browser sign-in', () => {
   it('keeps the sign-in when the service cannot be reached, and ends it when refused', async () => {
     const id = await signedInFerry()
     const signedIn = async () =>
-      (await test.runtime.get('/api/accounts')).body.find((row: { id: string }) => row.id === id).signedIn
+      (await test.sam.get('/api/accounts')).body.find((row: { id: string }) => row.id === id).signedIn
     valid = 'invented-access-changed'
+
+    let changes = 0
+    const following = test.app.get(AccountChanges).changed.subscribe(() => (changes += 1))
 
     refreshAnswer = 'unreachable'
     expect((await agent.call('orion_boats__read')).text).toContain('could not reach Ferry')
@@ -517,28 +581,31 @@ describe('a browser sign-in', () => {
     refreshAnswer = 'refused'
     expect((await agent.call('orion_boats__read')).text).toBe('Sign in to Ferry.')
     expect(await signedIn()).toBe(false)
+    expect(changes).toBe(1)
+    await agent.call('orion_boats__read')
+    expect(changes).toBe(1)
+    following.unsubscribe()
   })
 })
 
 it('never shows a login in an answer, the log or the database', async () => {
   const answers: string[] = []
-  const created = await test.runtime.post('/api/accounts', login).expect(201)
+  const created = await test.sam.post('/api/accounts', login).expect(201)
   const ferryId = await signedInFerry()
   valid = 'invented-access-changed'
   refreshAnswer = 'refused'
 
-  const refused = signAccountsCall({ tool: 'GET /', args: {}, now: test.clock.now() })
-  await request(test.server)
+  const elsewhere = await request(test.server)
     .post('/api/accounts')
-    .set('Authorization', `Bearer ${TOKEN}`)
-    .set('Mycelium-Call', refused)
+    .set('Cookie', test.sam.cookie)
+    .set('Origin', 'https://elsewhere.example')
     .send(login)
     .expect(403)
 
   answers.push(JSON.stringify(created.body))
-  answers.push((await test.runtime.post('/api/accounts', { ...login, name: 'Second', secret: 'wrong' })).text)
+  answers.push((await test.sam.post('/api/accounts', { ...login, name: 'Second', secret: 'wrong' })).text)
   answers.push(
-    (await test.runtime.patch(`/api/accounts/${created.body.id}`, { secret: 'invented-secret-2' })).text,
+    (await test.sam.patch(`/api/accounts/${created.body.id}`, { secret: 'invented-secret-2' })).text,
   )
   answers.push(JSON.stringify(await agent.client.listTools()))
 
@@ -546,14 +613,14 @@ it('never shows a login in an answer, the log or the database', async () => {
     answers.push(JSON.stringify(await agent.call(tool)))
   }
 
-  answers.push((await test.runtime.get('/api/accounts')).text)
-  answers.push((await test.runtime.post(`/api/accounts/${ferryId}/sign-in`)).text)
+  answers.push((await test.sam.get('/api/accounts')).text)
+  answers.push((await test.sam.post(`/api/accounts/${ferryId}/sign-in`)).text)
 
   const { rows } = await sql`select row_to_json(accounts)::text as stored from accounts`.execute(test.db)
   const shown = [...answers, ...logged, JSON.stringify(rows)].join('\n')
 
   expect(created.body.secretSettings).toEqual(['password'])
   expect(logged.join('\n')).toContain('crashed on sink')
-  expect(logged.join('\n')).not.toContain(refused)
+  expect(elsewhere.text).not.toContain('invented-secret')
   expect(LOGINS.filter((value) => shown.includes(value))).toEqual([])
 })

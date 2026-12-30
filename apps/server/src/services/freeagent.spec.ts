@@ -240,7 +240,7 @@ beforeEach(async () => {
     })
   })
   agent = await connectAgent(test)
-  await test.runtime
+  await test.sam
     .post('/api/accounts', {
       kind: 'freeagent',
       name: 'FreeAgent',
@@ -264,13 +264,13 @@ async function call(tool: string, args: Record<string, unknown> = {}) {
 }
 
 async function accountRow(): Promise<{ id: string; signedIn: boolean; signedInAs: string | null }> {
-  const listed = await test.runtime.get('/api/accounts').expect(200)
+  const listed = await test.sam.get('/api/accounts').expect(200)
 
   return listed.body.find((row: { kind: string }) => row.kind === 'freeagent')
 }
 
 async function signIn(id: string, code: string) {
-  const started = await test.runtime.post(`/api/accounts/${id}/sign-in`).expect(200)
+  const started = await test.sam.post(`/api/accounts/${id}/sign-in`).expect(200)
   const authorise = new URL(started.body.address)
 
   expect(authorise.pathname).toBe('/v2/approve_app')
@@ -279,18 +279,18 @@ async function signIn(id: string, code: string) {
 
   const state = authorise.searchParams.get('state') ?? ''
 
-  return test.runtime.get(`/api/accounts/callback/freeagent?code=${code}&state=${encodeURIComponent(state)}`)
+  return test.sam.get(`/api/accounts/callback/freeagent?code=${code}&state=${encodeURIComponent(state)}`)
 }
 
 async function signInOk(id: string) {
   const response = await signIn(id, 'code-1')
 
-  expect(response.status).toBe(200)
+  expect([response.status, response.headers['location']]).toEqual([302, `/accounts/${id}`])
 }
 
 describe('freeagent', () => {
   it('sends nothing to verify and reads nothing until the person has signed in', async () => {
-    const created = await test.runtime
+    const created = await test.sam
       .post('/api/accounts', {
         kind: 'freeagent',
         name: 'Second',
@@ -316,8 +316,11 @@ describe('freeagent', () => {
     const id = (await accountRow()).id
     const rejected = await signIn(id, 'wrong-code')
 
-    expect(rejected.status).toBe(400)
-    expect(rejected.text).toContain(
+    expect(rejected.headers['location']).toBe(`/accounts/${id}`)
+
+    const { body: refused } = await test.sam.get(`/api/accounts/${id}`).expect(200)
+
+    expect(refused.lastError).toBe(
       'FreeAgent did not give access. Check the client id and secret, then start the sign-in again.',
     )
     expect(await accountRow()).toMatchObject({ signedIn: false, signedInAs: null })
@@ -325,7 +328,7 @@ describe('freeagent', () => {
     await signInOk(id)
     expect((await accountRow()).signedIn).toBe(true)
 
-    const listed = await test.runtime.get('/api/accounts').expect(200)
+    const listed = await test.sam.get('/api/accounts').expect(200)
 
     expect(listed.text).not.toContain('access-1')
     expect(listed.text).not.toContain('refresh-1')
@@ -565,7 +568,7 @@ describe('freeagent', () => {
 
   it("signs a second account in with the first account's app", async () => {
     const first = (await accountRow()).id
-    const second = await test.runtime
+    const second = await test.sam
       .post('/api/accounts', { kind: 'freeagent', name: '', sameAppAs: first })
       .expect(201)
 
@@ -574,7 +577,7 @@ describe('freeagent', () => {
     await signInOk(second.body.id)
     expect(grants[0]).toBe('authorization_code')
 
-    const apps = await test.runtime.get('/api/accounts/apps/freeagent').expect(200)
+    const apps = await test.sam.get('/api/accounts/apps/freeagent').expect(200)
 
     expect(apps.body.callbackAddress).toBe('http://router.test/api/accounts/callback/freeagent')
     expect(apps.body.apps).toHaveLength(1)

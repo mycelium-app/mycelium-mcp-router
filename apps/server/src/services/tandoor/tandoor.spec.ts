@@ -30,6 +30,7 @@ function pantryEntry(amount: number): Record<string, unknown> {
   }
 }
 
+let forbidden: string | undefined
 let test: TestApp
 let standIn: StandIn
 let agent: TestAgent
@@ -40,10 +41,17 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await test.clear()
+  forbidden = undefined
   standIn = await startStandIn((app) => {
     app.use((request, response, next) => {
       if (request.headers.authorization !== `Bearer ${TOKEN}`) {
         response.status(401).json({ detail: 'Authentication credentials were not provided.' })
+
+        return
+      }
+
+      if (forbidden && request.path.startsWith(forbidden)) {
+        response.status(403).json({ detail: 'Not allowed.' })
 
         return
       }
@@ -211,7 +219,7 @@ beforeEach(async () => {
     })
   })
   agent = await connectAgent(test)
-  await test.runtime
+  await test.sam
     .post('/api/accounts', {
       kind: 'tandoor',
       name: 'Tandoor',
@@ -244,8 +252,18 @@ function fullPath(request: SeenRequest) {
 }
 
 describe('tandoor', () => {
+  it.each([
+    ['keeps the account connected when one request is not allowed', '/api/recipe/', 'connected'],
+    ['asks for a new token when every request is refused', '/api/', 'login_refused'],
+  ])('%s', async (_, path, status) => {
+    forbidden = path
+
+    expect((await call('search_recipes', { query: 'dal' })).text).toContain('did not accept the API token')
+    expect((await test.sam.get('/api/accounts')).body).toMatchObject([{ status }])
+  })
+
   it('verify names the space, the user and the recipe count, and refuses a bad token or an unreachable server', async () => {
-    const created = await test.runtime
+    const created = await test.sam
       .post('/api/accounts', {
         kind: 'tandoor',
         name: 'Second',
@@ -255,9 +273,20 @@ describe('tandoor', () => {
       })
       .expect(201)
 
-    expect(created.body.found).toEqual({ host: '127.0.0.1', space: 'Home kitchen', user: 'Sam', recipes: 42 })
+    expect(created.body.found).toEqual({
+      facts: [
+        { label: 'Space', value: 'Home kitchen' },
+        { label: 'User', value: 'Sam' },
+        { label: 'Recipes', value: '42' },
+      ],
+      items: [],
+      host: '127.0.0.1',
+      space: 'Home kitchen',
+      user: 'Sam',
+      recipes: 42,
+    })
 
-    const refused = await test.runtime
+    const refused = await test.sam
       .post('/api/accounts', {
         kind: 'tandoor',
         name: 'Other',
@@ -279,7 +308,7 @@ describe('tandoor', () => {
     })
     expect(refused.text).not.toContain('wrong')
 
-    const unreachable = await test.runtime
+    const unreachable = await test.sam
       .post('/api/accounts', {
         kind: 'tandoor',
         name: 'Unreachable',

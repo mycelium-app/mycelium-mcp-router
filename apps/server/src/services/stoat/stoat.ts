@@ -6,9 +6,10 @@ import { WebSocket } from 'undici'
 import { at, countAt, listAt, textAt, trimmedAt } from '../../common/values.js'
 import { agent, isSuccess, send, Unreachable, type HttpRequest, type Reply } from '../http.js'
 import { collect, coverage, MOST_MESSAGES, PAGE_SIZE, totalLimit, type Direction } from '../message-paging.js'
+import { addressField, expiryField, field, nameField, secretField } from '../form.js'
 import type { CallContext, Credentials, Service, ToolDefinition, ToolOutput } from '../service.js'
 import { stoatMentions } from './mentions.js'
-import { ServiceError } from '../service.js'
+import { LoginRefused, ServiceError } from '../service.js'
 
 const SEND_MESSAGE = 'send_message'
 const DEFAULT_LIMIT = 20
@@ -95,6 +96,32 @@ export const TOKEN_REFUSED =
 export const stoat: Service = {
   kind: 'stoat',
   title: 'Stoat',
+  icon: [
+    'M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719',
+  ],
+  rows: [
+    [nameField()],
+    [addressField()],
+    [
+      field({
+        key: 'token_kind',
+        label: 'Sign in with',
+        kind: 'choice',
+        default: 'bot',
+        options: [
+          { value: 'bot', label: 'Bot token' },
+          { value: 'user', label: 'Session token' },
+        ],
+      }),
+    ],
+    [
+      {
+        ...secretField('Token', 'Enter the token'),
+        labelWhen: { field: 'token_kind', labels: { bot: 'Bot token', user: 'Session token' } },
+      },
+    ],
+    [expiryField()],
+  ],
   needsAddress: true,
   secretPrompt: 'Enter your Stoat token.',
   secretSettings: [],
@@ -163,7 +190,7 @@ export async function stoatSend(httpRequest: HttpRequest): Promise<unknown> {
   const body = reply.json
 
   if (reply.status === 401) {
-    throw new ServiceError(TOKEN_REFUSED)
+    throw new LoginRefused(TOKEN_REFUSED)
   }
 
   if (!isSuccess(reply)) {
@@ -366,7 +393,7 @@ function openEventsSocket(address: string): Promise<WebSocket> {
 
 function readyEvent(socket: WebSocket): Promise<unknown> {
   return new Promise((resolve, reject) => {
-    const onMessage = (event: MessageEvent) => {
+    const onMessage = (event: { data: unknown }) => {
       if (typeof event.data !== 'string') {
         return
       }
@@ -386,7 +413,7 @@ function readyEvent(socket: WebSocket): Promise<unknown> {
         resolve(eventJson)
       } else if (type === 'Error') {
         cleanup()
-        reject(new ServiceError(TOKEN_REFUSED))
+        reject(new LoginRefused(TOKEN_REFUSED))
       }
     }
     const onClose = () => {

@@ -12,6 +12,7 @@ import type {
   ToolDefinition,
   ToolOutput,
 } from './service.js'
+import { accountField, field, secretField } from './form.js'
 import { ServiceError, SessionRefused } from './service.js'
 
 const PRODUCTION_ADDRESS = 'https://api.freeagent.com'
@@ -210,6 +211,19 @@ tools.push({
 export const freeagent: Service = {
   kind: 'freeagent',
   title: 'FreeAgent',
+  icon: [
+    'M13 16H8',
+    'M14 8H8',
+    'M16 12H8',
+    'M4 3a1 1 0 0 1 1-1 1.3 1.3 0 0 1 .7.2l.933.6a1.3 1.3 0 0 0 1.4 0l.934-.6a1.3 1.3 0 0 1 1.4 0l.933.6a1.3 1.3 0 0 0 1.4 0l.933-.6a1.3 1.3 0 0 1 1.4 0l.934.6a1.3 1.3 0 0 0 1.4 0l.933-.6A1.3 1.3 0 0 1 19 2a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1 1.3 1.3 0 0 1-.7-.2l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.934.6a1.3 1.3 0 0 1-1.4 0l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-1.4 0l-.934-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-.7.2 1 1 0 0 1-1-1z',
+  ],
+  rows: [
+    [field({ key: 'name', label: 'Name (optional, otherwise the company name)' })],
+    [accountField('OAuth identifier', 'Enter the OAuth identifier')],
+    [secretField('OAuth secret', 'Enter the OAuth secret')],
+  ],
+  submitLabel: 'Continue to sign in',
+  canChangeLogin: false,
   needsAddress: true,
   defaultAddress: PRODUCTION_ADDRESS,
   accountPrompt: 'Enter your FreeAgent OAuth identifier.',
@@ -217,6 +231,7 @@ export const freeagent: Service = {
   secretSettings: [],
   tools,
   signIn: {
+    signedInAsLabel: 'Company',
     required: SIGN_IN_FIRST,
     address: (credentials, callback, state) => {
       const url = new URL(`${base(credentials.address)}/v2/approve_app`)

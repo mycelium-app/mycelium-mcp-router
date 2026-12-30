@@ -3,14 +3,17 @@ import { allRows, type Page } from './all-rows.js'
 import { refuseOtherMethods } from './api-read.js'
 import { ownNextRoute, ownRoute } from './api-route.js'
 import { send, Unreachable, type HttpRequest, type Reply } from './http.js'
+import { addressField, expiryField, nameField, secretField } from './form.js'
 import type { CallContext, Credentials, Service, ToolDefinition, ToolOutput } from './service.js'
-import { ServiceError } from './service.js'
+import { LoginRefused, ServiceError } from './service.js'
 
 const UPDATE_DOCUMENT = 'update_document'
 const DOWNLOAD_DOCUMENT = 'download_document'
 const API = 'api'
 const API_READ = 'api_read'
 const API_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']
+const TOKEN_REFUSED =
+  'Paperless-ngx did not accept this API token. Copy it again from My Profile in Paperless-ngx, then try again.'
 const DEFAULT_LIMIT = 20
 const MAX_LIMIT = 100
 const PAGE_SIZE = 100
@@ -176,7 +179,16 @@ const tools: ToolDefinition[] = [
 
 export const paperless: Service = {
   kind: 'paperless',
-  title: 'Paperless-ngx',
+  title: 'Paperless',
+  icon: [
+    'M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z',
+    'M14 2v5a1 1 0 0 0 1 1h5',
+    'M10 9H8',
+    'M16 13H8',
+    'M16 17H8',
+  ],
+  rows: [[nameField()], [addressField()], [secretField('API token', 'Enter the API token')], [expiryField()]],
+
   needsAddress: true,
   secretPrompt: 'Enter your Paperless-ngx API token.',
   secretSettings: [],
@@ -243,10 +255,12 @@ function checked(status: number, answer: Answer): Answer {
     return answer
   }
 
-  if (status === 401 || status === 403) {
-    throw new ServiceError(
-      'Paperless-ngx did not accept this API token. Copy it again from My Profile in Paperless-ngx, then try again.',
-    )
+  if (status === 401) {
+    throw new LoginRefused(TOKEN_REFUSED)
+  }
+
+  if (status === 403) {
+    throw new ServiceError(TOKEN_REFUSED)
   }
 
   const body = 'json' in answer ? answer.json : null

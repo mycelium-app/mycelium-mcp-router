@@ -1,3 +1,5 @@
+import type { Field } from './form.js'
+
 export type Settings = Record<string, unknown>
 
 export type Credentials = {
@@ -38,9 +40,19 @@ export type BrowserSignIn = {
   refresh?(credentials: Credentials, refreshToken: string): Promise<ServiceSession>
   appOf?(credentials: Credentials): string
   nameOf?(credentials: Credentials): Promise<string | undefined>
+  signedInAsLabel?: string
+  stateLabel?: string
 }
 
-export type Verified = { settings?: Settings; found?: unknown }
+export type Fact = { label: string; value: string }
+
+export type Found = {
+  facts: Fact[]
+  items: { name: string; note: string | null }[]
+  [detail: string]: unknown
+}
+
+export type Verified = { settings?: Settings; found?: Found }
 
 export type Named = { id: string; name: string }
 
@@ -76,6 +88,11 @@ export type MentionSource = {
 export type Service = {
   kind: string
   title: string
+  icon: string[]
+  rows: Field[][]
+  accountLabel?: string
+  submitLabel?: string
+  canChangeLogin?: boolean
   needsAddress: boolean
   defaultAddress?: string
   accountPrompt?: string
@@ -98,6 +115,8 @@ export class ServiceError extends Error {
     super(message)
   }
 }
+
+export class LoginRefused extends ServiceError {}
 
 export class ListeningRefused extends ServiceError {}
 

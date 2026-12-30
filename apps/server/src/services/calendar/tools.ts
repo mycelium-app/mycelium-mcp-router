@@ -3,7 +3,7 @@ import type { CallContext, Credentials, ToolDefinition, ToolOutput } from '../se
 import { ServiceError } from '../service.js'
 import { calendarsOf, calendarJson, chosen, entries, eventUrl, type Calendar } from './discovery.js'
 import { createIcs, eventsIn, rangeQuery, updatedIcs } from './ics.js'
-import { Failure, failureText, request, type Reply } from './requests.js'
+import { Failure, failureError, request, type Reply } from './requests.js'
 import { attempt, rangeOf, textArgument } from './times.js'
 
 const CONFLICT = 'The event changed on the server since you read it. List it again and retry.'
@@ -282,7 +282,7 @@ export async function callTool(context: CallContext, tool: string, args: unknown
     return await run(credentials, tool, args)
   } catch (error) {
     if (error instanceof Failure) {
-      throw new ServiceError(failureText(error, credentials))
+      throw failureError(error, credentials)
     }
 
     throw error
