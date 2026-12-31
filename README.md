@@ -1,8 +1,8 @@
-# Mycelium MCP Router
-
-> <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/mycelium-app/mycelium-mcp-router/HEAD/docs/ai-x-dark.svg"><img align="left" width="96" height="96" alt="AI:X" src="docs/ai-x-light.svg"></picture>
+> <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/mycelium-app/mycelium-mcp-router/HEAD/docs/ai-x-dark.svg"><img align="left" width="72" height="72" alt="AI:X" src="docs/ai-x-light.svg"></picture>
 > **This software is [AI made](https://0rwx.com/).**<br>
-> This software is serving a relatively simple purpose, no stability issues found yet. It builds on existing solved problems from Mycelium (legacy). My confidence level of this project is 4/5.
+> This software is serving a relatively simple purpose, no stability issues found yet. It builds on existing solved problems from Mycelium (legacy). My confidence level of this project is 4/5.<br clear="left">
+
+# Mycelium MCP Router
 
 One MCP server for the services a person uses: Zulip, Discord, Stoat, email, calendars (CalDAV), Paperless-ngx, Tandoor, Actual, FreeAgent and Last.fm. A person connects their accounts once, and their agents get the tools of each account under its name.
 
